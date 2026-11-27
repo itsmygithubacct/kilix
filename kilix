@@ -82,6 +82,7 @@
 #   ./kilix tui screen-lock   # automatic screen-lock settings, --show or --set on|off|session
 #   ./kilix land              # launch/install the Kilix Land desktop
 #   ./kilix icewm             # launch/install the Kilix IceWM desktop
+#   ./kilix zell              # launch/install the Zell RPG desktop
 #   ./kilix --build           # build the forked kitty from ./src
 #   ./kilix --which           # print the kitty binary kilix uses + its version
 #   ./kilix --install-desktop # desktop entry + icon (own taskbar group)
@@ -3115,6 +3116,10 @@ case "${1:-}" in
     set -- desktop "$@" ;;
   zell|zell-neuronte|kilix-zell)
     shift
+    case "${1:-}" in
+      --reinstall|--remove|--offer|--print-path|--print-ref|--ensure)
+        exec "$KILIX_HOME/scripts/install-kilix-zell.sh" "$@" ;;
+    esac
     export KILIX_DESKTOP_PROVIDER=zell
     export KILIX_DESKTOP_NAME=zell
     set -- desktop "$@" ;;
@@ -5354,13 +5359,16 @@ sys.exit(0 if ready else 1)
       zell|zell-neuronte|kilix-zell)
         _status_provider="zell (RPG Desktop)"
         _status_provider_dir=""
-        for _zell_dir in "${ZELL_NEURONTE_HOME:-}" \
-            "$GPU_TERMINAL_HOME/kilix/data/desktop-apps/kilix-zell" \
-            "$GPU_TERMINAL_SOURCE_HOME/kilix-apps/kilix-zell" /usr/local/share/kilix-zell; do
-          [ -n "$_zell_dir" ] && [ -x "$_zell_dir/zell-neuronte" ] || continue
-          _status_provider_dir="$_zell_dir"
-          break
-        done ;;
+        _zell_status_rc=0
+        _status_provider_dir=$("$KILIX_HOME/scripts/install-kilix-zell.sh" --print-path 2>/dev/null) \
+          || _zell_status_rc=$?
+        if [ "$_zell_status_rc" -ne 0 ]; then
+          _status_provider_dir=""
+          if [ "$_zell_status_rc" -eq 2 ]; then
+            echo "kilix zell: refusing an unsafe runtime" >&2
+          fi
+        fi
+        ;;
       command|custom|none|off|disabled)
         _status_provider_dir=""
         ;;
@@ -6637,26 +6645,40 @@ _kilix_icewm_ensure() {
   _KILIX_DESKTOP_MODE=executable
 }
 
-_kilix_zell_ensure() {
-  # Match the packaged zell command's runtime search and weights default. Use
-  # the resolved executable for both launch and exact foreground-pane reuse.
-  local app
-  for app in "${ZELL_NEURONTE_HOME:-}" \
-      "$GPU_TERMINAL_HOME/kilix/data/desktop-apps/kilix-zell" \
-      "$GPU_TERMINAL_SOURCE_HOME/kilix-apps/kilix-zell" /usr/local/share/kilix-zell; do
-    [ -n "$app" ] && [ -x "$app/zell-neuronte" ] || continue
-    [ -f "$app/zell-neuronte" ] && [ ! -L "$app/zell-neuronte" ] \
-      || _kilix_desktop_die "zell resolved to an unsafe executable: $app/zell-neuronte"
-    export ZELL_NEURONTE_HOME="$app"
-    if [ -z "${ZELL_NEURONTE_WEIGHTS:-}" ] && [ -f "$app/weights/neuronte-split-v4.nrt" ]; then
-      export ZELL_NEURONTE_WEIGHTS="$app/weights/neuronte-split-v4.nrt"
+_kilix_zell_use() {
+  local app=$1
+  [ -f "$app/zell-neuronte" ] && [ ! -L "$app/zell-neuronte" ] && [ -x "$app/zell-neuronte" ] \
+    || _kilix_desktop_die "zell resolved to an unsafe executable: $app/zell-neuronte"
+  export ZELL_NEURONTE_HOME=$app
+  if [ -z "${ZELL_NEURONTE_WEIGHTS:-}" ]; then
+    if [ -f "$app/weights/neuronte-split-v9.nrt" ]; then
+      export ZELL_NEURONTE_WEIGHTS=$app/weights/neuronte-split-v9.nrt
+    elif [ -f "$app/weights/neuronte-split-v4.nrt" ]; then
+      export ZELL_NEURONTE_WEIGHTS=$app/weights/neuronte-split-v4.nrt
     fi
-    _KILIX_DESKTOP_MAIN="$app/zell-neuronte"
-    _KILIX_DESKTOP_MODE=executable
-    export KILIX_DESKTOP_NAME=zell
-    return 0
-  done
-  _kilix_desktop_die "zell (RPG Desktop) is not installed; install the zell runtime or set ZELL_NEURONTE_HOME"
+  fi
+  _KILIX_DESKTOP_MAIN=$app/zell-neuronte
+  _KILIX_DESKTOP_MODE=executable
+  export KILIX_DESKTOP_NAME=zell
+}
+
+_kilix_zell_ensure() {
+  local installer=$KILIX_HOME/scripts/install-kilix-zell.sh app rc
+  [ -f "$installer" ] && [ ! -L "$installer" ] && [ -x "$installer" ] \
+    || _kilix_desktop_die "missing or unsafe Zell installer: $installer"
+  set +e
+  app=$("$installer" --ensure)
+  rc=$?
+  set -e
+  if [ "$rc" -eq 10 ]; then
+    echo "kilix desktop: Zell was not installed." >&2
+    exit 0
+  fi
+  if [ "$rc" -eq 2 ]; then
+    _kilix_desktop_die "Zell resolved to an unsafe runtime"
+  fi
+  [ "$rc" -eq 0 ] || _kilix_desktop_die "could not prepare Zell"
+  _kilix_zell_use "$app"
 }
 
 _kilix_desktop_select() {

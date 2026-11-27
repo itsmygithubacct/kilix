@@ -1,0 +1,7 @@
+#!/bin/sh
+# The bare `zell` command before a runtime exists. After installation the
+# runtime's own bin/zell replaces this on the user's PATH.
+set -eu
+self=$(readlink -f "$0")
+root=$(CDPATH= cd -- "$(dirname -- "$self")/.." && pwd)
+exec "$root/kilix" zell "$@"
