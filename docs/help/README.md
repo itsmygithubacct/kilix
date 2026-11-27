@@ -9,7 +9,8 @@ Start with [Operating Kilix](operations/README.md) for task-oriented help on
 creating, finding, reading and controlling pages and panes, logs and sessions.
 
 - [Help answers and documentation search](answers.md)
-- [0.2.3 release status, upgrades and version commands](release.md)
+- [Packages, updates and recovery](packaging.md)
+- [Release history, including the 0.2.3 updater](release.md)
 - [Start menu and settings](settings.md)
 - [Pages and panes](panes.md)
 - [Ask, grammar, shell, and the other workflow routes](../workflows/README.md)

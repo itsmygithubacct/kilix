@@ -1,4 +1,19 @@
-# Kilix 0.2.3 release status and versions
+# Kilix release status and versions
+
+## Plebian-OS 0.2.4
+
+Plebian-OS 0.2.4 uses apt as the updater. `pleb update` runs apt, and
+`kilix update` runs apt. dpkg owns every Plebian-OS, Pleb and Kilix file, with
+nothing under /usr/local, and `dpkg --verify` checks those owned files. There
+is no rollback. Recovery is apt remove and reinstall. An in-place upgrade from
+0.2.3 is not a release requirement. The conversion tool is best effort and
+never a gate. The same rules are written out on the
+[packages, updates and recovery](packaging.md) page. Version commands are
+unchanged: `kilix --kilix-version` prints the wrapper release, plain
+`kilix --version` reaches the Kitty engine, and `kilix status` prints the
+source version, commit, engine, configuration and provider.
+
+## Plebian-OS 0.2.3
 
 Kilix 0.2.3 is part of the coordinated Plebian-OS 0.2.3 release. The supported
 upgrade source is 0.2.2. Systems on older releases upgrade one published
