@@ -182,6 +182,12 @@ if not any(agent['id'] == 'grok' for agent in AGENTS):
     AGENTS += ({'id': 'grok', 'label': 'Grok', 'kind': 'agent', 'command': 'grok',
                 'install': 'Update an existing installation with kilix install --update grok',
                 'update': ('grok', 'update'), 'source': 'grok update --help'},)
+# Pi is a pinned local install, not a vendor bootstrap script. Append it after
+# the rollout import so a utilities catalog that does not know Pi still lists it.
+if not any(agent['id'] == 'pi' for agent in AGENTS):
+    AGENTS += ({'id': 'pi', 'label': 'Pi', 'kind': 'agent', 'command': 'pi',
+                'install': 'pinned @earendil-works/pi-coding-agent@1.5.2 (kilix install pi)',
+                'update': ('pi', 'update'), 'source': 'https://pi.dev'},)
 
 # Hardware drivers that are a deliberate opt-in rather than part of the image.
 # The install itself belongs to Plebian-OS — its helper preflights the machine,
@@ -585,6 +591,12 @@ def _fetch_pinned(url: str, digest: str, *, timeout: float = 60) -> bytes:
 
 
 def _install_agent(agent: dict, *, assume_yes: bool) -> int:
+    # Pi has no vendor bootstrap. Its pin, licence, and decline path live in
+    # pi_install, and a decline there writes nothing.
+    if agent.get("id") == "pi":
+        import pi_install
+        from pathlib import Path
+        return pi_install.install(Path.home(), assume_yes=assume_yes)
     # The URL and the pin are shown before anything is fetched. The script is
     # then written to a file and executed. It is never handed to a shell as
     # text from the network.

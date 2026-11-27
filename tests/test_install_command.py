@@ -585,5 +585,12 @@ class ContractTests(unittest.TestCase):
                                f"{agent['id']} needs an update subcommand")
 
 
+class PiListingTests(unittest.TestCase):
+    def test_pi_and_grok_are_listed(self):
+        ids = {row["id"] for row in installer.rows()}
+        self.assertIn("grok", ids)
+        self.assertIn("pi", ids)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -59,6 +59,7 @@ AGENT_ARG_PATTERNS = {
     "grok": (re.compile(r"--effort=[A-Za-z0-9_-]+\Z"),),
     "qwen-omp": (re.compile(r"--thinking=[A-Za-z0-9_-]+\Z"),),
     "kimi": (),
+    "pi": (),
 }
 REASONING_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 _SUBCOMMANDS = {}
@@ -460,7 +461,16 @@ def launch(client, args, *, explicit_argv=None):
     if explicit_argv is None:
         from agent_programs import resolve_agent_command
         executable = resolve_agent_command(PROGRAMS.get(args.agent, args.agent))
+        if not executable and args.agent == "pi" and not args.dry_run:
+            if sys.stdin.isatty() and sys.stdout.isatty():
+                from pi_install import install as install_pi
+                if install_pi(Path.home()) != 0:
+                    raise ControlError("pi is not installed; a decline installs nothing")
+                executable = resolve_agent_command("pi")
         if not executable:
+            if args.agent == "pi":
+                raise ControlError(
+                    "pi is not installed; run kilix install pi. A decline installs nothing.")
             raise ControlError(f"{args.agent} is not installed; use kilix install explicitly")
         argv = agent_argv(args, executable, cwd, deadline=getattr(client, "deadline", float("inf")))
     else:
@@ -604,6 +614,8 @@ def agent_argv(args, executable, cwd, deadline=float("inf"), *, interactive=True
         argv.extend(["--resume", resume])
     elif resume and agent == "qwen-omp":
         argv.append(f"--resume={resume}")
+    elif resume and agent == "pi":
+        argv.extend(["--session", resume])
     if args.prompt is not None:
         prompt = plain_text(args.prompt, "prompt")
         stripped = prompt.lstrip()
@@ -699,6 +711,13 @@ def parser():
                 command.add_argument("--bias", type=float, default=50,
                                      help="percentage of anchor area allocated to the NEW pane")
     return result
+
+
+# Pi 1.5.2's --no-approve ignores project-local files. It does not skip tool
+# approval, so coding-yolo adds no flag for pi.
+AGENTS += ("pi",)
+YOLO_FLAGS["pi"] = []
+PROCESS_AGENTS["pi"] = "pi"
 
 
 def main(argv=None):

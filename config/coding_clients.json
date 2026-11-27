@@ -63,6 +63,28 @@
         "omp"
       ],
       "entrypoints": []
+    },
+    {
+      "id": "pi",
+      "launch_aliases": [
+        "pi"
+      ],
+      "executable_names": [
+        "pi"
+      ],
+      "entrypoints": [
+        {
+          "interpreter": "node",
+          "path_suffix": [
+            "node_modules",
+            "@earendil-works",
+            "pi-coding-agent",
+            "dist",
+            "bundle",
+            "cli.js"
+          ]
+        }
+      ]
     }
   ]
 }
