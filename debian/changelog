@@ -1,3 +1,9 @@
+kilix (0.2.4~rc1+zell2+pi-offline1+agents1+native1+granite1+mux1+ask1+session1+voice1+handoff1+broker2+update1) UNRELEASED; urgency=medium
+
+  * Describe package-managed updates in the installed launcher help.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 27 Nov 2026 20:33:31 -0000
+
 kilix (0.2.4~rc1+zell2+pi-offline1+agents1+native1+granite1+mux1+ask1+session1+voice1+handoff1+broker2) UNRELEASED; urgency=medium
 
   * Allow more startup time for the broker test helper on emulated CPUs.
