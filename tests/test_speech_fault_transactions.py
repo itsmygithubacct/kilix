@@ -122,8 +122,8 @@ class SpeechFaultTransactions(unittest.TestCase):
             root = Path(scratch); saved = self.preservation(root)
             managed = root / 'data/voice/qwen-provider'
             previous = managed / 'generations' / ('a' * 40 + '-' + 'b' * 32)
-            previous.mkdir(parents=True, mode=0o700)
-            managed.chmod(0o700); previous.parent.chmod(0o700)
+            for directory in (root / "data", managed.parent, managed, previous.parent, previous):
+                directory.mkdir(mode=0o700)
             (managed / 'current').symlink_to(previous)
             marker = previous / 'binding.json'; marker.write_bytes(b'previous generation')
             saved[marker] = marker.read_bytes()

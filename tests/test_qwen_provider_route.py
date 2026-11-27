@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import shutil
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -29,12 +30,15 @@ class QwenProviderRouteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             content = root/'content'
-            shutil.copytree(source,content,ignore=shutil.ignore_patterns('.git'))
+            archive = root/'content.tar'
+            subprocess.run(['git','-C',source,'archive','--output',archive,provider.CONTENT_REF],check=True)
+            with tarfile.open(archive) as packaged:
+                packaged.extractall(content,filter='data')
             with patch.object(provider,'PACKAGED_CONTENT',content):
                 for prefix in ('src/kilix_content','third_party/kilix-license/src/kilix_license'):
                     dest = root/Path(prefix).name
                     provider.stage_package(content,provider.CONTENT_REF,prefix,dest,{})
-                    self.assertEqual(provider.package_files(dest),provider.package_files(source/prefix))
+                    self.assertEqual(provider.package_files(dest),provider.package_files(content/prefix))
                 (content/'src/kilix_content/model.py').write_text('changed')
                 with self.assertRaisesRegex(ValueError,'pinned provider payload'):
                     provider.stage_package(content,provider.CONTENT_REF,'src/kilix_content',root/'bad',{})
