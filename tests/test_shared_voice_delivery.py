@@ -92,13 +92,17 @@ class SharedVoiceTests(unittest.TestCase):
                     shared.mkdir(mode=0o700)
                     target=shared/'canonical.py'
                     target.write_bytes(b'# synthetic population binding\n')
+                    target.chmod(0o600)
                     value=json.loads((generation/'binding.json').read_bytes())
                     value['shared_voice']={'sources':{'fixture':'inert'},'files':staging.package_files(shared)}
                     payload=json.dumps(value).encode()
                     (generation/'binding.json').write_bytes(payload)
                     executable.write_text(template.read_text().replace('@BINDING_SHA256@',hashlib.sha256(payload).hexdigest()))
                     if damage=='bytes':target.write_bytes(b'X'*target.stat().st_size)
-                    elif damage=='extra':(shared/'undeclared.py').write_text('# altered\n')
+                    elif damage=='extra':
+                        extra=shared/'undeclared.py'
+                        extra.write_text('# altered\n')
+                        extra.chmod(0o600)
                     elif damage=='link':target.unlink();target.symlink_to('/etc/hostname')
                     result=subprocess.run(['/usr/bin/python3','-I','-B',str(executable),'status'],capture_output=True,text=True)
                     if damage=='none':self.assertEqual(result.returncode,0,result.stderr)

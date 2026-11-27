@@ -62,6 +62,8 @@ class QwenProviderRouteTests(unittest.TestCase):
         managed = root/'data/voice/qwen-provider'
         generation = managed/'generations'/('a'*40+'-'+'b'*32)
         generation.mkdir(mode=0o700,parents=True)
+        (root/"data").chmod(0o700)
+        (root/"data/voice").chmod(0o700)
         managed.chmod(0o700)
         (managed/'generations').chmod(0o700)
         (generation/'sentinel').write_text('previous selection')
@@ -157,8 +159,10 @@ class QwenProviderRouteTests(unittest.TestCase):
     def launcher_fixture(self, root, script='#!/bin/sh\nprintf "verified-marker\\n"\n', *, models=None):
         selected = self.provider_source()
         generation = root/'generation'
-        (generation/'bin').mkdir(mode=0o700,parents=True)
+        generation.mkdir(mode=0o700)
+        (generation/'bin').mkdir(mode=0o700)
         lib = generation/'lib'
+        lib.mkdir(mode=0o700)
         shutil.copytree(Path(selected)/'src/kilix_qwen_tts',lib/'kilix_qwen_tts',
                         ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
         # Digest helpers come from the verified persistent source, not a
@@ -170,34 +174,41 @@ class QwenProviderRouteTests(unittest.TestCase):
         finally:
             sys.path.remove(source_path)
         base = generation/'python-root'
-        (base/'bin').mkdir(mode=0o700,parents=True)
+        base.mkdir(mode=0o700)
+        (base/'bin').mkdir(mode=0o700)
         original = base/'bin/python'
         original.write_text(script)
         original.chmod(0o700)
         python = generation/'environment/bin/python'
-        python.parent.mkdir(mode=0o700,parents=True)
+        (generation/'environment').mkdir(mode=0o700)
+        python.parent.mkdir(mode=0o700)
         python.symlink_to(original)
         config = generation/'environment/pyvenv.cfg'
         config.write_text('include-system-site-packages = false\n')
+        config.chmod(0o600)
         site = generation/'environment/site-packages'
         site.mkdir(mode=0o700)
         (site/'dependency.py').write_text('value = 1\n')
+        (site/'dependency.py').chmod(0o600)
         environment = {'python':str(python),'python_sha256':digest_file(python,follow=True),
             'site_packages':str(site),'site_packages_sha256':tree_digest(site),
             'python_root':str(base),'python_root_sha256':tree_digest(base,allow_file_links=True)}
         if models is None:
             models = {'qwen3-tts-0.6b-customvoice':3*1024**3,'qwen3-tts-1.7b-voicedesign':5*1024**3}
         digests = {}
+        (generation/'runtimes').mkdir(mode=0o700)
         for name in models:
             (generation/'runtimes'/name).mkdir(mode=0o700,parents=True)
             manifest = generation/'runtimes'/name/'runtime.json'
             manifest.write_text(json.dumps({'device':'cuda','model':{'id':name},'environment':environment}))
+            manifest.chmod(0o600)
             digests[name] = hashlib.sha256(manifest.read_bytes()).hexdigest()
         runtime = generation/'runtimes/qwen3-tts-1.7b-voicedesign/runtime.json'
         index = generation/'runtime-index.json'
         index.write_text(json.dumps({'schema':'kilix.qwen-tts.runtime-set/v1','runtimes':[
             {'root':str(generation/'runtimes'/name),'asset_id':name,'snapshot_bytes':budget}
             for name,budget in models.items()]}))
+        index.chmod(0o600)
         binding = {'files':provider.package_files(lib),'content_root':str(root/'models'),
             'environment':{'KILIX_LICENSE_RECEIPTS':str(root/'receipts'),'XDG_RUNTIME_DIR':str(root/'xdg')},
             'models':models,'device':'cuda','runtimes':digests,
