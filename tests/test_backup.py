@@ -36,7 +36,7 @@ class BackupTests(unittest.TestCase):
             "KILIX95_STATE_HOME": str(gt / "kilix-95" / "state"),
             "KILIX_DESKTOP_DIR": str(gt / "desktop"),
         }
-        patcher = mock.patch.dict(os.environ, self.env)
+        patcher = mock.patch.dict(os.environ, sandbox_env(**self.env), clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)
         for key in ("KITTY_CONFIG_DIRECTORY", "KILIX95_DATA_HOME"):
