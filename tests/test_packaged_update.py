@@ -76,6 +76,17 @@ class PackagedUpdateTests(Fixture):
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
         self.assertEqual(plan_lines(result.stdout), PLAN)
 
+    def test_help_describes_the_update_for_each_installation(self):
+        for packaged in (False, True):
+            with self.subTest(packaged=packaged):
+                if packaged:
+                    self.mark_packaged()
+                result = self.kilix("update", "--help")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual("with apt" in result.stdout, packaged)
+                self.assertEqual("fast-forward" in result.stdout, not packaged)
+                self.assertEqual(plan_lines(result.stdout), [])
+
     def test_a_tree_without_the_marker_never_reaches_apt(self):
         result = self.kilix("update")
         self.assertNotEqual(result.returncode, 0)

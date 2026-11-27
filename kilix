@@ -5512,6 +5512,11 @@ sys.exit(0 if ready else 1)
     # the reference desktop's System menu uses — and only updates kilix alone
     # when nothing above it is installed. Plain `kilix update` behavior is
     # unchanged.
+    _kilix_package_update=false
+    if [ -f "$KILIX_HOME/PACKAGED" ] && [ ! -L "$KILIX_HOME/PACKAGED" ] \
+         && [ ! -e "$KILIX_HOME/.git" ]; then
+      _kilix_package_update=true
+    fi
     shift
     case "${1:-}" in
       --stack)
@@ -5536,7 +5541,11 @@ sys.exit(0 if ready else 1)
         ;;
       -h|--help|help)
         echo "usage: $_self update [--stack]"
-        echo "  (no flag)  verified-origin fast-forward of this kilix checkout"
+        if "$_kilix_package_update"; then
+          echo "  (no flag)  upgrade the installed Kilix packages with apt"
+        else
+          echo "  (no flag)  verified-origin fast-forward of this kilix checkout"
+        fi
         echo "  --stack    the most complete updater present:"
         echo "             plebian-os-update, else pleb update, else kilix"
         exit 0 ;;
@@ -5548,8 +5557,7 @@ sys.exit(0 if ready else 1)
     # Installed from Debian packages (the package ships the PACKAGED marker):
     # there is no checkout to pull, apt owns the files. Hand over to the fixed
     # apt upgrade in scripts/packaged-update.sh, with no arguments.
-    if [ -f "$KILIX_HOME/PACKAGED" ] && [ ! -L "$KILIX_HOME/PACKAGED" ] \
-         && [ ! -e "$KILIX_HOME/.git" ]; then
+    if "$_kilix_package_update"; then
       exec "$KILIX_HOME/scripts/packaged-update.sh"
     fi
     _kilix_acquire_transaction_lock() {
