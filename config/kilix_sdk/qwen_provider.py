@@ -225,8 +225,38 @@ def package_files(root: Path):
     return result
 
 
+PACKAGED_CONTENT = Path('/usr/share/kilix/third_party/kilix-content')
+# SHA-256 over the paths and file hashes consumed from CONTENT_REF.
+CONTENT_PAYLOAD_SHA256 = '9c99a7f0f1a354031bf8b7320b94029212027d000a1aec836b7c091bb2187b73'
+
+
+def content_payload_digest(content):
+    hashes = {}
+    for name in ('src', 'third_party/kilix-license', 'third_party/kilix-license.pin',
+                 'third_party/kilix-license.objects.json', 'tools/vendored_kilix_license.py'):
+        path = content/name
+        if path.is_symlink():
+            raise ValueError('packaged Content contains a symlink')
+        if path.is_dir():
+            hashes.update({name+'/'+key: val for key,val in package_files(path).items()})
+        else:
+            hashes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(json.dumps(hashes,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+
+
 def stage_package(source, revision, prefix, destination, environment):
     """Extract only regular files from the selected Git object's package tree."""
+    if source == PACKAGED_CONTENT and revision == CONTENT_REF:
+        # Debian ships these authenticated files without Git metadata.
+        verify_content(source,environment)
+        package = source/prefix
+        destination.mkdir(mode=0o700)
+        for name in package_files(package):
+            target = destination/name
+            target.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+            target.write_bytes((package/name).read_bytes())
+            target.chmod(0o600)
+        return
     payload = owned_run(None,['git','-C',source,'archive',revision,prefix],environment,
                         timeout=30,capture=True,maximum_output=16*1024**2)
     destination.mkdir(mode=0o700)
@@ -252,12 +282,16 @@ def stage_package(source, revision, prefix, destination, environment):
 
 
 def verify_content(content, environment):
-    actual = owned_run(None,['git','-C',content,'rev-parse','HEAD'],environment,
-                       timeout=10,capture=True).decode().strip()
-    dirty = owned_run(None,['git','-C',content,'status','--porcelain'],environment,
-                      timeout=10,capture=True)
-    if actual != CONTENT_REF or dirty:
-        raise ValueError('host Content is not the clean pinned authority')
+    if content == PACKAGED_CONTENT:
+        if content_payload_digest(content) != CONTENT_PAYLOAD_SHA256:
+            raise ValueError('packaged Content differs from the pinned provider payload')
+    else:
+        actual = owned_run(None,['git','-C',content,'rev-parse','HEAD'],environment,
+                           timeout=10,capture=True).decode().strip()
+        dirty = owned_run(None,['git','-C',content,'status','--porcelain'],environment,
+                          timeout=10,capture=True)
+        if actual != CONTENT_REF or dirty:
+            raise ValueError('host Content is not the clean pinned authority')
     if (content/'third_party/kilix-license.pin').read_text().strip() != LICENSE_REF:
         raise ValueError('host Licence pin differs from provider authority')
 

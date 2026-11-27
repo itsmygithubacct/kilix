@@ -24,6 +24,22 @@ class QwenProviderRouteTests(unittest.TestCase):
             provider.verify_content(ROOT/'third_party/kilix-content',
                                     provider.clean_environment())
 
+    def test_packaged_content_stages_the_pinned_bytes_without_git_metadata(self):
+        source = ROOT/'third_party/kilix-content'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            content = root/'content'
+            shutil.copytree(source,content,ignore=shutil.ignore_patterns('.git'))
+            with patch.object(provider,'PACKAGED_CONTENT',content):
+                for prefix in ('src/kilix_content','third_party/kilix-license/src/kilix_license'):
+                    dest = root/Path(prefix).name
+                    provider.stage_package(content,provider.CONTENT_REF,prefix,dest,{})
+                    self.assertEqual(provider.package_files(dest),provider.package_files(source/prefix))
+                (content/'src/kilix_content/model.py').write_text('changed')
+                with self.assertRaisesRegex(ValueError,'pinned provider payload'):
+                    provider.stage_package(content,provider.CONTENT_REF,'src/kilix_content',root/'bad',{})
+                self.assertFalse((root/'bad').exists())
+
     def provider_source(self):
         """The provider checkout the tests use, which must be the pinned commit.
 
