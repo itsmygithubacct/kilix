@@ -1,3 +1,10 @@
+kilix (0.2.4~rc1+zell2+pi-offline1+agents1+native1) UNRELEASED; urgency=medium
+
+  * Include native tmux panes and require their control-mode package.
+  * Unregister the private message filter when the desktop relay stops.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 27 Nov 2026 16:58:42 -0000
+
 kilix (0.2.4~rc1+zell2+pi-offline1+agents1) UNRELEASED; urgency=medium
 
   * Verify pinned coding-agent archives before selecting the installed command.
