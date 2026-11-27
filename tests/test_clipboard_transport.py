@@ -313,6 +313,9 @@ class ClipboardTransportTests(unittest.TestCase):
         older = clip.Content.from_text('older')
         self.owner(older, which=0)
         self.pump(lambda: self.hub.content == older)
+        # Finish delivering the older copy to display 1 before simulating
+        # the next user copy there. The hub updates before X11 grants ownership.
+        self.pump(lambda: not self.bridges[1]._claim and self.bridges[1]._owns_selection())
         newer = clip.Content.from_text('newer')
         self.owner(newer, which=1)
         self.pump(lambda: self.hub.content == newer)

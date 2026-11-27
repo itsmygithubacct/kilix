@@ -67,6 +67,7 @@ endif
 ifneq (,$(WITH_KILIX))
 	install -d $(K)/third_party debian/kilix/usr/bin
 	cp -a $(KILIX_TOP) $(K)/
+	rm -f $(K)/scripts/install-tmux-tui.sh
 	rm -rf $(K)/config/screensavers $(K)/docs/*.gif $(K)/desktop/tests
 	echo deb > $(K)/PACKAGED
 	set -e; while read -r module; do \

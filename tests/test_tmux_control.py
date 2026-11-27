@@ -70,6 +70,10 @@ class TmuxControlTests(unittest.TestCase):
         r = self.call('--help')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn('Submission does not establish command completion', r.stdout)
+        self.assertIn('--wait', r.stdout)
+        self.assertIn('--since', r.stdout)
+        self.assertIn('--max-bytes', r.stdout)
+        self.assertIn('python3-kilix-tmux', r.stdout)
 
     def test_verb_help_without_socket_cannot_block_the_next_command(self):
         self.env.pop('KILIX_TMUX_CLI')
