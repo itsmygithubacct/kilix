@@ -35,6 +35,8 @@ class MultiplexerBuildTests(unittest.TestCase):
             '\ttest "$(ENCODEC)" = 1\n'
             '\t$(CC) $(CFLAGS) $(ENCODEC_CFLAGS) main.c -o $@ $(ENCODEC_LIBS)\n'
             '\tprintf "enabled\\n" >> "'+str(self.trace)+'"\n')
+        for path in (self.source/'Makefile', self.source/'main.c', self.source/'include/kilix_mux.h'):
+            path.chmod(0o644)
         for args in (('init','-q'),('config','user.name','Kilix Test'),
                      ('config','user.email','test@example.invalid'),('add','.'),('commit','-qm','fixture')):
             self.git(*args)
@@ -76,8 +78,10 @@ class MultiplexerBuildTests(unittest.TestCase):
         for name,value in self.members.items():
             path=self.prefix/name;path.parent.mkdir(parents=True,exist_ok=True)
             path.write_bytes(value)
+            path.chmod(0o644)
             record['files']['usr/'+name]={'bytes':len(value),'sha256':hashlib.sha256(value).hexdigest(),'mode':0o644}
         self.record_path.write_text(json.dumps(record))
+        self.record_path.chmod(0o644)
 
     def run_build(self,success=True):
         result=subprocess.run([str(ROOT/'scripts/build-multiplexer.sh'),'--print-path','serve'],
