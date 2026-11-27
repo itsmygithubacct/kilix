@@ -114,6 +114,7 @@ def launch(spec, *, root=None, client=None):
             os.fsync(prompt.fileno())
         files.save("run.json", record)
         files.save("launch.json", {"status": "prepared", "created_at": now()})
+    with run_files(root, run_id) as files:
         try:
             if spec.placement in ("new-tab", "grid"):
                 from .panes import submit

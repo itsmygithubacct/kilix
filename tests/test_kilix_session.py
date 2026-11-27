@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import termios
+import threading
 import time
 import tomllib
 import unittest
@@ -22,7 +23,7 @@ import agent_control as control
 import agent_trust
 import session_grid
 from kilix_session import Launch, inspect_run, launch, list_runs, plan, stop, wait
-from kilix_session.store import SessionError, process_identity, run_files
+from kilix_session.store import Files, SessionError, process_identity, run_files
 
 ENTRY = ROOT / "kilix-session"
 FAKE = r'''#!/usr/bin/env python3
@@ -118,6 +119,28 @@ class Fixture(unittest.TestCase):
 
 
 class SessionTests(Fixture):
+    def test_list_excludes_run_until_initial_receipts_are_ready(self):
+        writing, resume = threading.Event(), threading.Event()
+        save = Files.save
+
+        def pause_initial_save(files, name, data):
+            if name == "run.json":
+                writing.set()
+                self.assertTrue(resume.wait(5))
+            return save(files, name, data)
+
+        with ThreadPoolExecutor(1) as pool, mock.patch.object(Files, "save", pause_initial_save):
+            future = pool.submit(launch, self.spec(), root=self.runs)
+            try:
+                self.assertTrue(writing.wait(5))
+                visible = list_runs(root=self.runs)
+            finally:
+                resume.set()
+            record = future.result()
+        wait(record["run_id"], root=self.runs)
+        self.assertEqual(visible, [])
+        self.assertEqual(list_runs(root=self.runs)[0]["run_id"], record["run_id"])
+
     def test_codex_interactive_is_pane_local_and_exec_keeps_its_own_cli_options(self):
         interactive = plan(self.spec(interactive=True, placement="new-tab"))["argv"]
         headless = plan(self.spec())["argv"]

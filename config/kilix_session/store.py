@@ -5,6 +5,7 @@ import fcntl
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
 import uuid
 
@@ -92,15 +93,33 @@ def run_files(root, run_id, *, create=False):
     if not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id):
         raise SessionError("use the exact managed run ID from the launch receipt")
     with storage(root, create=create) as parent:
+        name = ".pending-" + uuid.uuid4().hex if create else run_id
         if create:
-            os.mkdir(run_id, 0o700, dir_fd=parent.fd)
-            os.fsync(parent.fd)
-        fd = os.open(run_id, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent.fd)
+            os.mkdir(name, 0o700, dir_fd=parent.fd)
         try:
-            check_private(os.fstat(fd), folder=True)
-            yield Files(parent.path / run_id, fd)
+            fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent.fd)
+            try:
+                check_private(os.fstat(fd), folder=True)
+                yield Files(parent.path / name, fd)
+                if create:
+                    os.fsync(fd)
+                    # Concurrent publishers produce nonempty directories, which
+                    # rename cannot replace. Also preserve existing empty ones.
+                    try:
+                        os.stat(run_id, dir_fd=parent.fd, follow_symlinks=False)
+                    except FileNotFoundError:
+                        os.rename(name, run_id, src_dir_fd=parent.fd, dst_dir_fd=parent.fd)
+                    else:
+                        raise FileExistsError(run_id)
+                    os.fsync(parent.fd)
+            finally:
+                os.close(fd)
         finally:
-            os.close(fd)
+            if create:
+                try:
+                    shutil.rmtree(name, dir_fd=parent.fd)
+                except FileNotFoundError:
+                    pass
 
 
 def process_identity(pid):
