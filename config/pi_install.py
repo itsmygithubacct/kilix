@@ -1,7 +1,10 @@
 """Install the pinned Pi coding agent into the user's home.
 
-The release is ``@earendil-works/pi-coding-agent`` 1.5.2. Nothing is written
-until the user accepts the licence. ``pi update`` is intercepted by the
+The release is ``@earendil-works/pi-coding-agent`` 1.5.2. Nothing is written,
+and neither the runtime nor the package is downloaded, until the user accepts
+the licence. A private Node.js is offered the same way when the host has no
+Node.js 22.19 or newer: the pinned licence text is shown from this tree after
+its sha256 matches, with no download. ``pi update`` is intercepted by the
 wrapper this module installs, so a later update cannot leave that pin.
 """
 from __future__ import annotations
@@ -32,8 +35,11 @@ NODE_SHA256 = {
     "x86_64": "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8",
     "aarch64": "2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09",
 }
+# Provenance of config/node-v22.23.5.LICENSE. The installer shows that file
+# after checking NODE_LICENSE_SHA256. It does not fetch this URL.
 NODE_LICENSE_URL = "https://raw.githubusercontent.com/nodejs/node/v22.23.5/LICENSE"
 NODE_LICENSE_SHA256 = "c738ae413cf561f174e34f6961f8ca458aae2369a73640dda6234c629b98bcc4"
+NODE_LICENSE_NAME = "node-v22.23.5.LICENSE"
 # The npm package has no licence file. This is the MIT text at tag v1.5.2.
 PI_LICENSE = """\
 MIT License
@@ -159,6 +165,25 @@ def render_wrapper(prefix):
         + "\n"
         + main
     )
+
+
+def node_licence_bytes():
+    """The pinned Node.js licence, or ``PinError`` if the local text is wrong.
+
+    The bytes live next to this module so a machine with no network can show
+    them before the consent question. A mismatch refuses the install. It does
+    not fall back to downloading the licence.
+    """
+    path = Path(__file__).with_name(NODE_LICENSE_NAME)
+    try:
+        data = path.read_bytes()
+    except OSError as error:
+        raise PinError(f"Node.js licence text is missing ({NODE_LICENSE_NAME})") from error
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != NODE_LICENSE_SHA256:
+        raise PinError(
+            f"local Node.js licence sha256 {actual} does not match pin {NODE_LICENSE_SHA256}")
+    return data
 
 
 def _urlopen(url):
@@ -291,8 +316,9 @@ def install(home, *, assume_yes=False, stdin=None, fetcher=None, runner=None,
             which=None, within_pin=False):
     """Install the pin under ``home`` after the licence is accepted.
 
-    A decline returns 1 and leaves no prefix and no wrapper. ``within_pin``
-    reinstalls this release without asking and without contacting ``@latest``.
+    A decline returns 1, downloads neither the Node.js runtime nor the Pi
+    package, and leaves no prefix and no wrapper. ``within_pin`` reinstalls
+    this release without asking and without contacting ``@latest``.
     """
     home = Path(home)
     fetcher = fetcher or _urlopen
@@ -316,7 +342,7 @@ def install(home, *, assume_yes=False, stdin=None, fetcher=None, runner=None,
         print(f"This machine needs a private Node.js {NODE_VERSION} (22.19 or newer).")
         print("Node.js licence:")
         try:
-            licence = fetch_verified(NODE_LICENSE_URL, NODE_LICENSE_SHA256, fetcher)
+            licence = node_licence_bytes()
         except PinError as error:
             print(f"kilix install: {error}", file=sys.stderr)
             return 1

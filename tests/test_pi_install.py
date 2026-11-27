@@ -37,6 +37,11 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(pi_install.fetch_verified("https://example.invalid/pi", digest,
                                                    lambda url: data), data)
 
+    def test_local_node_licence_matches_the_pin(self):
+        data = pi_install.node_licence_bytes()
+        self.assertEqual(hashlib.sha256(data).hexdigest(), pi_install.NODE_LICENSE_SHA256)
+        self.assertTrue(data.startswith(b"Node.js is licensed for use as follows:\n"))
+
 
 class InstallTests(unittest.TestCase):
     def setUp(self):
@@ -47,70 +52,188 @@ class InstallTests(unittest.TestCase):
     def _empty(self):
         return list(self.home.rglob("*"))
 
-    def test_decline_with_a_new_node_fetches_nothing_and_writes_nothing(self):
+    def _decline(self, *, runner, which, stdin="n\n"):
         def fetcher(url):
             raise AssertionError(f"fetched {url}")
 
+        out, err = io.StringIO(), io.StringIO()
+        with context_redirect(out, err):
+            code = pi_install.install(
+                self.home, stdin=io.StringIO(stdin), fetcher=fetcher, runner=runner,
+                which=which)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_decline_with_a_supported_node_fetches_nothing_and_writes_nothing(self):
         def runner(argv, env=None):
             if len(argv) > 1 and argv[1] == "-e":
                 return Done(0)
             raise AssertionError(argv)
 
-        out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(pi_install, "fetch_verified", side_effect=AssertionError("payload")), \
-                context_redirect(out, err):
-            code = pi_install.install(
-                self.home, stdin=io.StringIO("n\n"), fetcher=fetcher, runner=runner,
-                which=_which_ready)
+        code, out, err = self._decline(runner=runner, which=_which_ready)
         self.assertEqual(code, 1)
-        self.assertIn("cancelled", out.getvalue())
-        self.assertIn("MIT License", out.getvalue())
+        self.assertIn("cancelled. Nothing was installed.", out)
+        self.assertIn("MIT License", out)
+        self.assertIn("Pin: @earendil-works/pi-coding-agent@1.5.2", out)
+        self.assertNotIn("private Node.js", out)
+        self.assertLess(out.index("MIT License"), out.index("Install Pi"))
         self.assertEqual(self._empty(), [])
-        self.assertEqual(err.getvalue(), "")
+        self.assertEqual(err, "")
 
-    def test_old_node_prints_its_licence_before_the_question_and_decline_stops(self):
-        events = []
+    def test_supported_node_decline_does_not_need_the_node_licence_file(self):
+        def runner(argv, env=None):
+            if len(argv) > 1 and argv[1] == "-e":
+                return Done(0)
+            raise AssertionError(argv)
 
-        def fetch_verified(url, digest, fetcher):
-            events.append((url, digest))
-            self.assertEqual(url, pi_install.NODE_LICENSE_URL)
-            self.assertEqual(digest, pi_install.NODE_LICENSE_SHA256)
-            return b"node licence text\n"
+        with mock.patch.object(pi_install, "NODE_LICENSE_NAME", "missing-node.LICENSE"):
+            code, out, err = self._decline(runner=runner, which=_which_ready)
+        self.assertEqual(code, 1)
+        self.assertIn("cancelled. Nothing was installed.", out)
+        self.assertEqual(err, "")
+        self.assertEqual(self._empty(), [])
+
+    def _missing_or_old_decline(self, which, runner):
+        asked = []
 
         class Stdin:
             def readline(self):
-                events.append("ask")
+                asked.append(True)
                 return "n\n"
 
+        def fetcher(url):
+            raise AssertionError(f"fetched {url}")
+
+        out, err = io.StringIO(), io.StringIO()
+        with context_redirect(out, err):
+            code = pi_install.install(
+                self.home, stdin=Stdin(), fetcher=fetcher, runner=runner, which=which)
+        text = out.getvalue()
+        self.assertEqual(code, 1)
+        self.assertEqual(asked, [True])
+        self.assertIn("Node.js is licensed for use as follows:", text)
+        self.assertIn("Pin: @earendil-works/pi-coding-agent@1.5.2", text)
+        self.assertIn("cancelled. Nothing was installed.", text)
+        self.assertLess(text.index("Node.js is licensed for use as follows:"),
+                        text.index("Install Pi"))
+        self.assertLess(text.index("Install Pi"), text.index("cancelled. Nothing was installed."))
+        self.assertNotIn(pi_install.NODE_LICENSE_URL, text)
+        self.assertEqual(err.getvalue(), "")
+        self.assertEqual(self._empty(), [])
+
+    def test_decline_with_a_missing_node_shows_the_local_licence_and_fetches_nothing(self):
+        def runner(argv, env=None):
+            raise AssertionError(argv)
+
+        self._missing_or_old_decline(lambda name: None, runner)
+
+    def test_decline_with_an_old_node_shows_the_local_licence_and_fetches_nothing(self):
         def runner(argv, env=None):
             if len(argv) > 1 and argv[1] == "-e":
                 return Done(1)
             raise AssertionError(argv)
 
-        out = io.StringIO()
-        with mock.patch.object(pi_install, "fetch_verified", side_effect=fetch_verified), \
-                context_redirect(out, io.StringIO()):
-            code = pi_install.install(
-                self.home, stdin=Stdin(), runner=runner, which=_which_ready)
-        self.assertEqual(code, 1)
-        self.assertEqual(events, [(pi_install.NODE_LICENSE_URL, pi_install.NODE_LICENSE_SHA256), "ask"])
-        self.assertIn("node licence text", out.getvalue())
-        self.assertEqual(self._empty(), [])
+        self._missing_or_old_decline(_which_ready, runner)
 
-    def test_a_bad_node_licence_downloads_nothing_else(self):
+    def test_missing_node_eof_is_not_acceptance(self):
         def fetcher(url):
-            self.assertEqual(url, pi_install.NODE_LICENSE_URL)
-            return b"not the licence"
+            raise AssertionError(f"fetched {url}")
 
-        def runner(argv, env=None):
-            return Done(1)
-
-        with context_redirect(io.StringIO(), io.StringIO()):
+        out, err = io.StringIO(), io.StringIO()
+        with context_redirect(out, err):
             code = pi_install.install(
-                self.home, stdin=io.StringIO("y\n"), fetcher=fetcher, runner=runner,
+                self.home, stdin=io.StringIO(""), fetcher=fetcher, runner=lambda *a, **k: Done(1),
                 which=lambda name: None)
         self.assertEqual(code, 1)
+        self.assertIn("cancelled. Nothing was installed.", out.getvalue())
+        self.assertIn("Node.js is licensed for use as follows:", out.getvalue())
         self.assertEqual(self._empty(), [])
+        self.assertEqual(err.getvalue(), "")
+
+    def test_a_bad_local_node_licence_downloads_nothing_and_does_not_ask(self):
+        def fetcher(url):
+            raise AssertionError(f"fetched {url}")
+
+        class Stdin:
+            def readline(self):
+                raise AssertionError("asked without a verified licence")
+
+        err = io.StringIO()
+        with mock.patch.object(pi_install, "NODE_LICENSE_SHA256", "ab" * 32), \
+                context_redirect(io.StringIO(), err):
+            code = pi_install.install(
+                self.home, stdin=Stdin(), fetcher=fetcher, runner=lambda *a, **k: Done(1),
+                which=lambda name: None)
+        self.assertEqual(code, 1)
+        self.assertIn("does not match pin", err.getvalue())
+        self.assertEqual(self._empty(), [])
+
+    def test_a_missing_local_node_licence_downloads_nothing_and_does_not_ask(self):
+        def fetcher(url):
+            raise AssertionError(f"fetched {url}")
+
+        class Stdin:
+            def readline(self):
+                raise AssertionError("asked without a verified licence")
+
+        err = io.StringIO()
+        with mock.patch.object(pi_install, "NODE_LICENSE_NAME", "missing-node.LICENSE"), \
+                context_redirect(io.StringIO(), err):
+            code = pi_install.install(
+                self.home, stdin=Stdin(), fetcher=fetcher, runner=lambda *a, **k: Done(1),
+                which=lambda name: None)
+        self.assertEqual(code, 1)
+        self.assertIn("missing", err.getvalue())
+        self.assertEqual(self._empty(), [])
+
+    def test_missing_node_downloads_only_after_an_explicit_yes(self):
+        events = []
+
+        class Stdin:
+            def readline(self):
+                events.append("ask")
+                return "y\n"
+
+        def fetcher(url):
+            events.append(url)
+            raise pi_install.PinError("stopped before any payload was kept")
+
+        err = io.StringIO()
+        with context_redirect(io.StringIO(), err):
+            code = pi_install.install(
+                self.home, stdin=Stdin(), fetcher=fetcher, runner=lambda *a, **k: Done(1),
+                which=lambda name: None)
+        node_url, _digest, _name = pi_install._node_spec()
+        self.assertEqual(code, 1)
+        self.assertEqual(events, ["ask", node_url])
+        self.assertNotIn(pi_install.NODE_LICENSE_URL, events)
+        self.assertIn("stopped before any payload was kept", err.getvalue())
+        self.assertFalse(pi_install.wrapper_path(self.home).exists())
+        self.assertFalse(pi_install.current_dir(self.home).exists())
+        self.assertFalse(any(path.name.endswith(".tar.xz") or path.name.endswith(".tgz")
+                             for path in self.home.rglob("*")))
+
+    def test_assume_yes_shows_the_node_licence_before_the_runtime_download(self):
+        events = []
+
+        def fetcher(url):
+            events.append(url)
+            raise pi_install.PinError("stopped before any payload was kept")
+
+        out = io.StringIO()
+        with context_redirect(out, io.StringIO()):
+            code = pi_install.install(
+                self.home, assume_yes=True, fetcher=fetcher, runner=lambda *a, **k: Done(1),
+                which=lambda name: None)
+        node_url, _digest, _name = pi_install._node_spec()
+        text = out.getvalue()
+        self.assertEqual(code, 1)
+        self.assertEqual(events, [node_url])
+        self.assertIn("Node.js is licensed for use as follows:", text)
+        self.assertIn("MIT License", text)
+        self.assertNotIn("Install Pi", text)
+        self.assertLess(text.index("Node.js is licensed for use as follows:"),
+                        text.index("Pin:"))
+        self.assertFalse(pi_install.wrapper_path(self.home).exists())
 
     def test_accept_publishes_the_pinned_tarball_and_a_second_run_does_not_fetch(self):
         seen = []

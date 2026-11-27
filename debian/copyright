@@ -21,6 +21,15 @@ Copyright: 2026 itsmygithubacct
 License: Expat
 Comment: Source https://github.com/itsmygithubacct/kilix-multiplexer
 
+Files: config/node-v22.23.5.LICENSE
+Copyright: Node.js contributors and the other copyright holders named in that file
+License: Node.js
+Comment: Exact LICENSE file from Node.js v22.23.5
+ (https://raw.githubusercontent.com/nodejs/node/v22.23.5/LICENSE),
+ sha256 c738ae413cf561f174e34f6961f8ca458aae2369a73640dda6234c629b98bcc4.
+ Shown before a private Node.js install. The runtime itself is downloaded
+ only after an explicit yes.
+
 Files: third_party/kilix-multiplexer/third_party/libvterm/*
 Copyright: 2008 Paul Evans
 License: Expat
@@ -34,6 +43,9 @@ License: GPL-3
  .
  On Debian systems the full text of the GNU General Public License version 3
  can be found in /usr/share/common-licenses/GPL-3.
+
+License: Node.js
+ The full license text is config/node-v22.23.5.LICENSE in this package.
 
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a copy
