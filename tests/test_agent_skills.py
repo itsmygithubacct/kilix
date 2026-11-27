@@ -33,6 +33,9 @@ class SkillsTests(unittest.TestCase):
                 f"---\nname: {name}\ndescription: Test {name}.\n---\nInstructions.\n")
             (folder / "references").mkdir()
             (folder / "references" / "example.txt").write_text("supporting bytes\n")
+        # Match the installed package modes under either a private or shared umask.
+        for entry in self.source.rglob("*"):
+            entry.chmod(0o755 if entry.is_dir() else 0o644)
         self.root = self.home / ".agents/skills"
         self.store = self.root.parent / skills.STORE
         self.before_fds = len(os.listdir("/proc/self/fd"))
