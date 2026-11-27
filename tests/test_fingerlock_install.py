@@ -327,9 +327,11 @@ class InstallationTests(unittest.TestCase):
         with self.assertRaises(install.InstallError):
             self.installer.apply(self.raw, self.uid)
         (self.root / "usr").unlink()
-        self.units.mkdir(parents=True)
+        for path in (self.root / "etc", self.units.parent, self.units):
+            path.mkdir(mode=0o755)
         unit = self.units / install.unit_names(self.uid)[0]
         unit.write_text("owned by another installer")
+        unit.chmod(0o644)
         with self.assertRaisesRegex(install.InstallError, "unmanaged"):
             self.installer.apply(self.raw, self.uid)
         self.assertEqual(unit.read_text(), "owned by another installer")
