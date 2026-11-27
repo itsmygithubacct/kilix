@@ -1162,13 +1162,16 @@ def _get(url, limit, accept):
         self.assertEqual(settings.read_text(), saved)
         self.assertFalse((self.root / 'storage').exists())
 
-    def run_tty(self, arguments, keys, **env):
+    def run_tty(self, arguments, keys, *, controlling_terminal=False, **env):
         """Run with a terminal on stdin and stdout; returns (status, output).
         `keys` answers "Press Enter", or is [(prompt, keys), ...] in order; a
         callable answer is given the process instead of written."""
         answers = list(keys) if isinstance(keys, list) else [(b"Press Enter", keys)]
         master, slave = os.openpty()
-        process = subprocess.Popen([str(self.launcher), "ask", *arguments], env={**self.env, **env},
+        command = [str(self.launcher), "ask", *arguments]
+        if controlling_terminal:
+            command = ["setsid", "--ctty", *command]
+        process = subprocess.Popen(command, env={**self.env, **env},
                                    stdin=slave, stdout=slave, stderr=slave, close_fds=True)
         os.close(slave)
         output, deadline = b"", time.monotonic() + 60
@@ -1570,6 +1573,17 @@ def _get(url, limit, accept):
             with self.subTest(second):
                 status, output = self.run_tty(["--hold"], [(b"Ask Kilix: ", interrupt),
                                                            (b"Press Enter", second)])
+                self.assertEqual(status, 1, output)
+                self.assertEqual(output.count("Press Enter to close."), 1, output)
+        self.assertEqual(self.calls(), [])
+
+    def test_keyboard_interrupt_at_request_and_close_prompts(self):
+        for finish in (b"\n", b"\x03"):
+            with self.subTest(finish=finish):
+                status, output = self.run_tty(
+                    ["--hold"], [(b"Ask Kilix: ", b"\x03"), (b"Press Enter", finish)],
+                    controlling_terminal=True,
+                )
                 self.assertEqual(status, 1, output)
                 self.assertEqual(output.count("Press Enter to close."), 1, output)
         self.assertEqual(self.calls(), [])

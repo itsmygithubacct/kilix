@@ -3730,12 +3730,46 @@ case "${1:-}" in
     for _ask_arg in "$@"; do
       case "$_ask_arg" in --hold) _ask_hold=1 ;; --|[!-]*|'') break ;; esac
     done
+    _ask_read_line() {
+      local reply mode reader writer worker='' status=0 interrupted=0
+      mode=$(stty -g) || return 1
+      # Separate open descriptions let the parent read from offset zero after
+      # the editor exits. Unlink before prompting so the filename never exposes input.
+      reply=$(mktemp) || return 1
+      exec {reader}<"$reply" || { rm -f "$reply"; return 1; }
+      exec {writer}>"$reply" || { exec {reader}<&-; rm -f "$reply"; return 1; }
+      rm -f "$reply" || { exec {reader}<&- {writer}>&-; return 1; }
+      # Bash can defer an INT trap inside readline. Wait for a child editor
+      # instead, with the interrupt handler in place before its prompt appears.
+      trap 'interrupted=1; if [ -n "$worker" ]; then kill -TERM "$worker" 2>/dev/null || true; fi' INT
+      (read -r -e -p "Ask Kilix: " answer && printf '%s' "$answer") <&0 >&"$writer" &
+      worker=$!
+      exec {writer}>&-
+      if [ "$interrupted" = 1 ]; then kill -TERM "$worker" 2>/dev/null || true; fi
+      wait "$worker" || status=$?
+      if [ "$interrupted" = 1 ]; then
+        wait "$worker" 2>/dev/null || true
+        stty "$mode"
+        exec {reader}<&-
+        echo >&2
+        _ask_close 1
+      fi
+      trap 'echo >&2; _ask_close 1' INT
+      IFS= read -r -d '' _ask_text <&"$reader" || true
+      exec {reader}<&-
+      return "$status"
+    }
     _ask_close() {
       _ask_out=$1
       if [ "$_ask_hold" = 1 ] && [ -t 0 ]; then
         # An interrupt here closes with the status already decided.
-        trap 'echo >&2; exit "$_ask_out"' INT
-        read -r -p "Press Enter to close. " _ || true
+        local closer closed=0
+        trap 'closed=1; if [ -n "${closer:-}" ]; then kill "$closer" 2>/dev/null || true; fi' INT
+        (read -r -p "Press Enter to close. " _) <&0 &
+        closer=$!
+        if [ "$closed" = 1 ]; then kill "$closer" 2>/dev/null || true; fi
+        wait "$closer" || true
+        if [ "$closed" = 1 ]; then echo >&2; fi
       fi
       exit "$_ask_out"
     }
@@ -4110,7 +4144,7 @@ print(apps_root())
       fi
       while :; do
         if [ -t 0 ]; then
-          read -r -e -p "Ask Kilix: " _ask_text || _ask_repl_eof
+          _ask_read_line || _ask_repl_eof
         else
           # read returns nonzero at EOF even when it stored a final partial line.
           IFS= read -r _ask_text || [ -n "${_ask_text-}" ] || _ask_repl_eof
@@ -4126,7 +4160,7 @@ print(apps_root())
       [ -t 0 ] || { echo "kilix ask: --voice needs a terminal to confirm in" >&2; _ask_close 2; }
       _ask_listen
     elif [ -z "${_ask_text//[[:space:]]/}" ] && [ -t 0 ]; then
-      read -r -e -p "Ask Kilix: " _ask_text || _ask_close 1
+      _ask_read_line || _ask_close 1
     fi
     [ -n "${_ask_text//[[:space:]]/}" ] || { echo "$_ask_usage" >&2; _ask_close 2; }
     _ask_dispatch
