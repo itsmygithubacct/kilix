@@ -39,8 +39,11 @@ class ExistingRootTests(unittest.TestCase):
         state = case.base / 'existing-state.json'
         state.unlink(missing_ok=True)
         app.write_text('import json,os,time\nfrom pathlib import Path\n'
-            'Path(os.environ["TEST_EXISTING_STATE"]).write_text(json.dumps('
+            'state = Path(os.environ["TEST_EXISTING_STATE"])\n'
+            'pending = state.with_suffix(".tmp")\n'
+            'pending.write_text(json.dumps('
             '{"pid":os.getpid(),"root":os.environ["KILIX_CONTENT_ROOT"]}))\n'
+            'pending.replace(state)\n'
             'time.sleep(60)\n')
         old = str(case.base / 'different-active-root')
         process = subprocess.Popen(['/usr/bin/python3', str(app)], env=dict(
