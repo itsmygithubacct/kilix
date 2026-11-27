@@ -1,3 +1,9 @@
+kilix (0.2.4~rc1+zell2+pi-offline1+agents1+native1+granite1) UNRELEASED; urgency=medium
+
+  * Update the bundled content catalog used by the PDF launcher.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 27 Nov 2026 17:40:56 +0000
+
 kilix (0.2.4~rc1+zell2+pi-offline1+agents1+native1) UNRELEASED; urgency=medium
 
   * Include native tmux panes and require their control-mode package.
