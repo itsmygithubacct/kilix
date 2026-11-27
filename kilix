@@ -6207,6 +6207,29 @@ EOF
     exit 0 ;;
 esac
 
+# Parse mux arguments before engine discovery so help works on a clean install.
+_kilix_parse_mux() {
+  _mux_native=0
+  while :; do
+    case "${1:-}" in
+      --native) _mux_native=1; shift ;;
+      -h|--help)
+        echo "usage: $_self mux [--native] [a|attach] [session-name]" >&2
+        exit 0 ;;
+      a|attach)
+        shift ;;
+      *)
+        break ;;
+    esac
+  done
+  [ $# -le 1 ] || { echo "usage: $_self mux [--native] [a|attach] [session-name]" >&2; exit 2; }
+  _mux_name="${1:-main}"
+}
+
+if [ "${1:-}" = mux ]; then
+  _kilix_parse_mux "${@:2}"
+fi
+
 if [ -x "$FORK" ]; then
   BIN="$FORK"                                     # prefer the clickable-chrome fork
 elif [ -x "$PACKAGED" ]; then
@@ -7114,26 +7137,10 @@ fi
 # `mux --native` is separate: tmux keeps the programs, and Kilix draws each
 # window as its own tab through control mode. Classic mux stays the default.
 if [ "${1:-}" = "mux" ]; then
-  shift
-  _mux_native=0
-  while :; do
-    case "${1:-}" in
-      --native) _mux_native=1; shift ;;
-      -h|--help)
-        echo "usage: $_self mux [--native] [a|attach] [session-name]" >&2
-        exit 0 ;;
-      a|attach)
-        shift ;;
-      *)
-        break ;;
-    esac
-  done
-  [ $# -le 1 ] || { echo "usage: $_self mux [--native] [a|attach] [session-name]" >&2; exit 2; }
   command -v tmux >/dev/null 2>&1 || {
     echo "kilix mux: needs tmux (session multiplexing) — not found; apt install tmux" >&2
     exit 1
   }
-  _mux_name="${1:-main}"
   if [ "$_mux_native" = 1 ]; then
     _rundir="$KILIX_SESSION_HOME/tmux"
     if mkdir -p "$_rundir"; then chmod 700 "$_rundir" 2>/dev/null || true; fi
