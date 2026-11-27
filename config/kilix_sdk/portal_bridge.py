@@ -469,6 +469,7 @@ class PortalRelay:
         if self.stopped:
             return
         self.stopped = True
+        self.private.remove_filter(self.filter_id)
         self.screensavers.close()
         for client in list(self.clients.values()):
             self.close_client(client)
