@@ -190,4 +190,13 @@ class CloseUITests(unittest.TestCase):
                 self.assertEqual(events,expected)
                 self.assertFalse(ui._busy)
 
+    def test_pi_interpreter_path_is_recognised(self):
+        for argv in (['pi'],
+                     ['/home/pleb/.local/bin/pi'],
+                     ['node', '/home/pleb/.local/share/kilix/pi/current/node_modules/'
+                      '@earendil-works/pi-coding-agent/dist/bundle/cli.js']):
+            self.assertTrue(ui.is_coding(self.window(argv)), argv)
+        self.assertFalse(ui.is_coding(self.window(
+            ['node', '/opt/node_modules/@earendil-works/pi-coding-agent/dist/cli.js'])))
+
 if __name__ == '__main__':unittest.main()

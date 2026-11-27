@@ -411,6 +411,56 @@ class AgentArgvTests(unittest.TestCase):
                 with self.assertRaises(control.ControlError):
                     self.argv(agent, f"--agent-arg={item}")
 
+    def test_pi_resumes_with_session_and_yolo_adds_no_flag(self):
+        argv, _ = self.argv("pi", "--resume", "abc-123", "--prompt", "review the diff")
+        self.assertEqual(argv, ["/bin/pi", "--session", "abc-123", "review the diff"])
+        yolo = self.argv("pi", "--coding-yolo", yolo_setting=True)[0]
+        self.assertEqual(yolo, ["/bin/pi"])
+        self.assertNotIn("--no-approve", yolo)
+
+    def test_missing_pi_installs_only_on_an_interactive_tty(self):
+        import pi_install
+        base = ["new-tab", "1", "--own-tab", "--expect-broker", SOURCE_BROKER,
+                "--agent", "pi", "--title", "t", "--cwd", self.directory.name]
+
+        def launch(extra, isatty, resolve, status=0):
+            client = FakeClient()
+            args = control.parser().parse_args([*base, *extra])
+            with mock.patch.object(agent_programs, "resolve_agent_command", side_effect=resolve), \
+                    mock.patch.object(pi_install, "install", return_value=status) as install, \
+                    mock.patch.object(sys.stdin, "isatty", return_value=isatty), \
+                    mock.patch.object(sys.stdout, "isatty", return_value=isatty):
+                try:
+                    control.launch(client, args)
+                except control.ControlError as error:
+                    return install, client, error
+            return install, client, None
+
+        install, _, error = launch([], False, lambda name: None)
+        self.assertIsNotNone(error)
+        self.assertIn("kilix install pi", str(error))
+        install.assert_not_called()
+        install, _, error = launch(["--dry-run"], True, lambda name: None)
+        self.assertIsNotNone(error)
+        install.assert_not_called()
+        install, client, error = launch([], True, lambda name: None, status=1)
+        self.assertIsNotNone(error)
+        self.assertIn("decline", str(error))
+        install.assert_called_once()
+        self.assertFalse(any(call[0][0] == "launch" and call[0] != ["launch", "--help"]
+                             for call in client.calls))
+        calls = {"n": 0}
+
+        def resolve(name):
+            calls["n"] += 1
+            return None if calls["n"] == 1 else "/bin/pi"
+
+        install, client, error = launch([], True, resolve)
+        self.assertIsNone(error)
+        install.assert_called_once()
+        self.assertTrue(any(call[0][0] == "launch" and call[0] != ["launch", "--help"]
+                            for call in client.calls))
+
     def test_grok_trusts_its_own_folder_when_asked(self):                         # KX-R13-11
         self.assertIn("--trust", self.argv("grok", "--trust-folder")[0])
         self.assertNotIn("--trust", self.argv("grok")[0])
