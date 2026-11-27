@@ -293,13 +293,31 @@ def model_download_bytes(spec):
     return spec.download_bytes
 
 
+def _qwen35_q4km():
+    """Load the helper beside this file.
+
+    Kilix 95 has its own ``qwen35_q4km`` module for wizard text. A normal
+    import would bind that module when both trees are on ``sys.path``.
+    """
+    import importlib.util
+    path = Path(__file__).resolve().with_name('qwen35_q4km.py')
+    spec = importlib.util.spec_from_file_location('kilix_config_qwen35_q4km', path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f'cannot load {path}')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def catalog():
     import content_models
+    qwen35_q4km = _qwen35_q4km()
     api = content_models._api()
-    return [dict(id=spec.asset_id, label=spec.label, provider=spec.provider,
+    rows = [dict(id=spec.asset_id, label=spec.label, provider=spec.provider,
                  download_bytes=model_download_bytes(spec), installed_bytes=spec.installed_bytes,
                  temporary_bytes=spec.temporary_bytes, manifest_digest=spec.manifest_digest)
-            for spec in content_models._verified_catalog(api).assets] + __import__('system_llm').catalog()
+            for spec in content_models._verified_catalog(api).assets]
+    return qwen35_q4km.catalog_rows(rows) + __import__('system_llm').catalog()
 
 
 def size_text(number):
