@@ -41,6 +41,7 @@ class TranscribeRouteTests(unittest.TestCase):
             root = Path(directory)
             previous = root / 'generations' / ('a' * 40 + '-' + 'b' * 32)
             previous.mkdir(mode=0o700, parents=True)
+            previous.parent.chmod(0o700)
             (root / 'current').symlink_to(previous)
             self.assertEqual(provider.current_generation(root, allow_previous=True), previous)
             with self.assertRaises(ValueError):
@@ -52,6 +53,8 @@ class TranscribeRouteTests(unittest.TestCase):
             managed = root / 'data/voice/transcribe-provider'
             previous = managed / 'generations' / (provider.PROVIDER_REF + '-' + 'b' * 32)
             previous.mkdir(mode=0o700, parents=True)
+            (root / 'data').chmod(0o700)
+            (root / 'data/voice').chmod(0o700)
             managed.chmod(0o700)
             previous.parent.chmod(0o700)
             (managed / 'current').symlink_to(previous)
@@ -86,9 +89,12 @@ class TranscribeRouteTests(unittest.TestCase):
         for name in ('lib', 'lib/kilix_transcribe', 'runtime', 'bin'):
             (generation / name).mkdir(mode=0o700, parents=True)
         (generation / 'lib/kilix_transcribe/__init__.py').write_text('# inert boundary fixture\n')
+        (generation / 'lib/kilix_transcribe/__init__.py').chmod(0o600)
         (generation / 'runtime/runtime.json').write_text('{}\n')
+        (generation / 'runtime/runtime.json').chmod(0o600)
         python_root = root / 'python-root'
         (python_root / 'bin').mkdir(mode=0o700, parents=True)
+        python_root.chmod(0o700)
         python = python_root / 'bin/python'
         python.write_text('#!/usr/bin/python3 -I\nimport json,sys;print(json.dumps(sys.argv[1:]))\n')
         python.chmod(0o700)
@@ -114,10 +120,13 @@ class TranscribeRouteTests(unittest.TestCase):
                     (generation / 'binding.json').write_text('{}')
                 elif damage == 'lib':
                     (generation / 'lib/extra.py').write_text('changed')
+                    (generation / 'lib/extra.py').chmod(0o600)
                 elif damage == 'runtime':
                     (generation / 'runtime/model.bin').write_bytes(b'local pathname fallback')
+                    (generation / 'runtime/model.bin').chmod(0o600)
                 elif damage == 'python':
                     (python_root / 'unexpected').write_text('changed')
+                    (python_root / 'unexpected').chmod(0o600)
                 elif damage == 'external_link':
                     (python_root / 'external').symlink_to('/usr/bin/python3')
                 elif damage == 'serve_override':
@@ -165,6 +174,7 @@ class TranscribeRouteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'file').write_bytes(b'a' * (3 * 1024**2))
+            (root / 'file').chmod(0o600)
             calls = 0
             def canceled():
                 nonlocal calls
@@ -184,6 +194,7 @@ class TranscribeRouteTests(unittest.TestCase):
             cache.mkdir(mode=0o700)
             target = cache / 'inert.pyc'
             target.write_bytes(b'first inert bytes')
+            target.chmod(0o600)
             (root / 'linked-file').symlink_to('__pycache__/inert.pyc')
             before = launcher.tree_digest(root)
             target.write_bytes(b'changed inert bytes')
@@ -196,6 +207,7 @@ class TranscribeRouteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'python3.12').write_bytes(b'inert interpreter fixture')
+            (root / 'python3.12').chmod(0o600)
             before = launcher.tree_digest(root)
             (root / 'python').symlink_to('python3.12')
             self.assertNotEqual(launcher.tree_digest(root), before)
