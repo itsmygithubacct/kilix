@@ -13,6 +13,8 @@ import tempfile
 import time
 import unittest
 
+from unittest import mock
+
 from _env_support import sandbox_env
 
 
@@ -112,6 +114,71 @@ class CodecTests(unittest.TestCase):
         late = gate.feed(b"\033[?62c", now + 2)
         self.assertIn(b"\033[?62c", late)
 
+    def test_native_keys_become_split_and_kill_and_partial_bytes_wait(self):
+        mark = b"\x1b_kilix-native;"
+        commands, forward, hold = NATIVE.scan_native(b"ab" + mark + b"vsplit\x1b\\c")
+        self.assertEqual(commands, [(b"P", b"h")])
+        self.assertEqual(forward, b"abc")
+        self.assertEqual(hold, b"")
+        first, forwarded, held = NATIVE.scan_native(b"zz" + mark[:4])
+        self.assertEqual(first, [])
+        self.assertEqual(forwarded, b"zz")
+        second, rest, held = NATIVE.scan_native(held + mark[4:] + b"kill\x1b\\!")
+        self.assertEqual(second, [(b"X", b"")])
+        self.assertEqual(rest, b"!")
+        self.assertEqual(held, b"")
+
+    def test_nested_launch_uses_the_parent_split_and_its_kitty_window(self):
+        if CONTROL_ROOT is None:
+            self.skipTest("kilix_tmux.control_mode is not installed")
+        sys.path.insert(0, str(CONTROL_ROOT))
+        control = importlib.import_module("kilix_tmux.control_mode")
+        bridge = NATIVE.Bridge(control, None, "", "/tmp/native-test", launch=True, pause_after=0)
+        tree = control.parse_layout(
+            "80x24,0,0{40x24,0,0,0,39x24,41,0[39x12,41,0,1,39x11,41,13,2]}")
+        info = {"name": "nested", "tree": tree, "panes": ["%0", "%1", "%2"], "kitty_windows": {}}
+        def responses(ids):
+            return [subprocess.CompletedProcess([], 0, str(i), "") for i in ids]
+        env = {"KILIX_KITTEN": "kitten", "KITTY_LISTEN_ON": "test"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(
+                subprocess, "run", side_effect=responses([41, 42, 43])) as run:
+            bridge._launch_window("@0", info)
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertIn("--type=tab", commands[0])
+        for command, anchor, location in zip(commands[1:], (41, 42), ("vsplit", "hsplit")):
+            self.assertEqual(command[command.index("--match") + 1], f"window_id:{anchor}")
+            self.assertEqual(command[command.index("--next-to") + 1], f"id:{anchor}")
+            self.assertEqual(command[command.index("--location") + 1], location)
+        del info["kitty_windows"]["%1"]
+        with mock.patch.dict(os.environ, env), mock.patch.object(
+                subprocess, "run", side_effect=responses([44])) as run:
+            bridge._launch_window("@0", info)
+        command = run.call_args.args[0]
+        self.assertEqual(command[command.index("--next-to") + 1], "id:43")
+        self.assertEqual(command[command.index("--location") + 1], "hsplit-before")
+
+    def test_last_pane_shrinks_by_the_border_cell(self):
+        if CONTROL_ROOT is None or str(CONTROL_ROOT) in ("", "."):
+            self.skipTest("kilix_tmux.control_mode is not installed")
+        sys.path.insert(0, str(CONTROL_ROOT))
+        control = importlib.import_module("kilix_tmux.control_mode")
+        side = control.parse_layout("80x24,0,0{40x24,0,0,0,40x24,41,0,1}")
+        fitted = NATIVE.assign_tmux_sizes(side, {0: (40, 24), 1: (40, 24)})
+        self.assertTrue(control.layout_fits(fitted))
+        leaves = list(control.layout_panes(fitted))
+        self.assertEqual([(leaf.width, leaf.height) for leaf in leaves], [(40, 24), (39, 24)])
+        self.assertEqual((fitted.width, fitted.height), (80, 24))
+        stack = control.parse_layout("40x24,0,0[40x12,0,0,2,40x12,0,13,3]")
+        nested = control.parse_layout(
+            "80x24,0,0{40x24,0,0,0,40x24,40,0[40x12,40,0,2,40x12,40,12,3]}")
+        fitted = NATIVE.assign_tmux_sizes(
+            nested, {0: (40, 24), 2: (40, 12), 3: (40, 12)})
+        self.assertTrue(control.layout_fits(fitted))
+        leaves = [(leaf.pane, leaf.width, leaf.height) for leaf in control.layout_panes(fitted)]
+        self.assertEqual(leaves, [(0, 40, 24), (2, 39, 12), (3, 39, 11)])
+        self.assertTrue(control.layout_fits(NATIVE.assign_tmux_sizes(
+            stack, {"%2": (40, 12), "%3": (40, 12)})))
+
 
 @unittest.skipUnless(CONTROL_ROOT is not None, "kilix_tmux.control_mode is not installed")
 class NativeSessionTests(unittest.TestCase):
@@ -202,14 +269,41 @@ class NativeSessionTests(unittest.TestCase):
         result = self.tmux("list-windows", "-F", "#{window_id}")
         return result.stdout.decode().split()
 
-    def attach_relay(self, window, rows=24, cols=80):
+    def panes(self, window):
+        result = self.tmux("list-panes", "-t", window, "-F", "#{pane_id}")
+        return result.stdout.decode().split()
+
+    def wait_pane_size(self, pane, width, height, timeout=3):
+        deadline = time.monotonic() + timeout
+        last = ""
+        while time.monotonic() < deadline:
+            result = self.tmux(
+                "display-message", "-p", "-t", pane, "#{pane_width} #{pane_height}")
+            last = result.stdout.decode().strip()
+            if last.split() == [str(width), str(height)]:
+                return
+            time.sleep(0.05)
+        raise AssertionError(f"{pane} size {last!r}, wanted {width} {height}")
+
+    def wait_pane_count(self, window, count, timeout=3):
+        deadline = time.monotonic() + timeout
+        last = []
+        while time.monotonic() < deadline:
+            last = self.panes(window)
+            if len(last) == count:
+                return last
+            time.sleep(0.05)
+        raise AssertionError(f"{window} panes {last}, wanted {count}")
+
+    def attach_relay(self, window="", pane="", rows=24, cols=80):
         master, slave = pty.openpty()
         import fcntl
         import termios
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        target = ["--pane", pane] if pane else ["--window", window]
         proc = subprocess.Popen(
             [sys.executable, "-B", str(ROOT / "config" / "tmux_native.py"),
-             "relay", "--socket", self.listen, "--window", window],
+             "relay", "--socket", self.listen, *target],
             env=self.env, stdin=slave, stdout=slave, stderr=subprocess.PIPE,
         )
         os.close(slave)
@@ -293,22 +387,48 @@ class NativeSessionTests(unittest.TestCase):
         gfx_line = gfx.split(b"GFX:", 1)[1].split(b"\n", 1)[0]
         self.assertIn(b"1b5f47693d313b4f4b1b5c", gfx_line)
 
-    def test_a_split_window_is_refused_and_the_session_stays(self):
+    def test_split_panes_round_trip_and_an_outside_resize_sticks(self):
         self.start_session(RAW, split=True)
-        self.bridge = subprocess.Popen(
-            [sys.executable, "-B", str(ROOT / "config" / "tmux_native.py"),
-             "open", "--name", "demo", "--socket", self.sock,
-             "--config", self.conf, "--listen", self.listen, "--no-launch"],
-            env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
-        try:
-            self.bridge.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            self.fail("bridge kept running with a multi-pane window")
-        err = self.bridge.stderr.read().decode("utf-8", "replace")
-        self.assertIn("one pane", err)
-        self.assertEqual(self.bridge.returncode, 1)
+        window = self.windows()[0]
+        left, right = self.panes(window)
+        self.start_bridge()
+        _, master_l = self.attach_relay(pane=left, rows=20, cols=40)
+        _, master_r = self.attach_relay(pane=right, rows=20, cols=36)
+        self.read_until(master_l, b"READY")
+        self.read_until(master_r, b"READY")
+        os.write(master_l, b"AAA")
+        os.write(master_r, b"BBB")
+        seen_l = self.read_until(master_l, b"AAA")
+        seen_r = self.read_until(master_r, b"BBB")
+        self.assertNotIn(b"BBB", seen_l)
+        self.assertNotIn(b"AAA", seen_r)
+        self.wait_pane_size(left, 40, 20)
+        self.wait_pane_size(right, 35, 20)
+        self.tmux("resize-pane", "-t", right, "-x", "15")
+        time.sleep(0.6)
+        size = self.tmux(
+            "display-message", "-p", "-t", right, "#{pane_width} #{pane_height}")
+        self.assertEqual(size.stdout.decode().split()[0], "15")
+        proc_l, master = self.relays[0]
+        os.close(master)
+        self.relays[0] = (proc_l, None)
+        proc_l.wait(timeout=3)
+        self.assertEqual(len(self.panes(window)), 2)
         self.assertEqual(self.tmux("has-session", "-t", "kilix-demo").returncode, 0)
+
+    def test_split_and_kill_keys_change_panes_and_leave_the_session(self):
+        self.start_session(RAW)
+        window = self.windows()[0]
+        pane = self.panes(window)[0]
+        self.start_bridge()
+        _, master = self.attach_relay(pane=pane)
+        self.read_until(master, b"READY")
+        os.write(master, b"\x1b_kilix-native;vsplit\x1b\\")
+        self.wait_pane_count(window, 2)
+        os.write(master, b"\x1b_kilix-native;kill\x1b\\")
+        self.wait_pane_count(window, 1)
+        self.assertEqual(self.tmux("has-session", "-t", "kilix-demo").returncode, 0)
+        self.assertNotIn(pane, self.panes(window))
 
 
 class LauncherTests(unittest.TestCase):
@@ -327,6 +447,36 @@ class LauncherTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("mux [--native]", result.stderr)
+
+    def test_native_focus_maps_follow_the_ordinary_split_and_close_maps(self):
+        text = (ROOT / "config" / "kitty.conf").read_text()
+        wanted = {
+            "ctrl+alt+r": "send_text all \\e_kilix-native;vsplit\\e\\\\",
+            "ctrl+alt+d": "send_text all \\e_kilix-native;hsplit\\e\\\\",
+            "ctrl+shift+enter": "send_text all \\e_kilix-native;split\\e\\\\",
+            "ctrl+alt+w": "send_text all \\e_kilix-native;kill\\e\\\\",
+        }
+        found = {}
+        ordinary = {}
+        for number, line in enumerate(text.splitlines(), 1):
+            words = line.split()
+            if not words or words[0] != "map" or "--mode" in words:
+                continue
+            when = ""
+            body = words[1:]
+            if body[:1] == ["--when-focus-on"]:
+                when, body = body[1], body[2:]
+            key = body[0]
+            action = " ".join(body[1:])
+            if when == "var:kilix_native":
+                found[key] = (number, action)
+            elif not when and key in wanted:
+                ordinary[key] = number
+        self.assertEqual(set(found), set(wanted))
+        for key, action in wanted.items():
+            number, seen = found[key]
+            self.assertEqual(seen, action, key)
+            self.assertGreater(number, ordinary[key], key)
 
 
 if __name__ == "__main__":
