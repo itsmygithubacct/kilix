@@ -1,3 +1,9 @@
+kilix (0.2.4~rc1+zell2+pi-offline1+agents1+native1+granite1+mux1+ask1+session1+voice1) UNRELEASED; urgency=medium
+
+  * Stage the authenticated voice Content payload on installed systems.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 27 Nov 2026 18:46:16 -0000
+
 kilix (0.2.4~rc1+zell2+pi-offline1+agents1+native1+granite1+mux1+ask1+session1) UNRELEASED; urgency=medium
 
   * Publish complete session receipts and align the Qwen Content pin.
