@@ -21,6 +21,14 @@ class QwenServiceTests(unittest.TestCase):
         (managed/'current').symlink_to(generation)
         return managed,generation,root/'config/systemd/user'
 
+    def existing_directory(self, directory):
+        for path in (directory.parent.parent, directory.parent, directory):
+            path.mkdir(mode=0o755)
+
+    def existing_file(self, path, data):
+        path.write_bytes(data)
+        path.chmod(0o600)
+
     def install(self, root, action='install', failed_reload=False):
         managed,generation,directory = self.fixture(root)
         calls=[]
@@ -62,8 +70,8 @@ class QwenServiceTests(unittest.TestCase):
     def test_user_unit_changes_are_preserved(self):
         with tempfile.TemporaryDirectory() as scratch:
             root=Path(scratch);managed,generation,directory=self.fixture(root)
-            directory.mkdir(parents=True)
-            (directory/service.UNIT).write_bytes(b'user configuration')
+            self.existing_directory(directory)
+            self.existing_file(directory/service.UNIT,b'user configuration')
             with patch.object(service.provider,'managed_root',return_value=managed), \
                  patch.object(service.provider,'owned_run',return_value=b'{}'), \
                  patch.object(service,'unit_directory',return_value=directory), \
@@ -75,7 +83,7 @@ class QwenServiceTests(unittest.TestCase):
 
     def test_normal_owned_readable_config_directory_is_supported(self):
         with tempfile.TemporaryDirectory() as scratch:
-            directory=Path(scratch)/'config/systemd/user';directory.mkdir(parents=True)
+            directory=Path(scratch)/'config/systemd/user';self.existing_directory(directory)
             directory.chmod(0o755)
             service.ensure_unit_directory(directory)
             self.assertEqual(directory.stat().st_mode & 0o777,0o755)
@@ -89,10 +97,10 @@ class QwenServiceTests(unittest.TestCase):
     def test_marker_write_failure_restores_both_previous_files(self):
         with tempfile.TemporaryDirectory() as scratch:
             root=Path(scratch);managed,generation,directory=self.fixture(root)
-            directory.mkdir(parents=True)
+            self.existing_directory(directory)
             previous=service.render(generation)
             unit=directory/service.UNIT;marker=managed/'service-unit'
-            unit.write_bytes(previous);marker.write_bytes(previous)
+            self.existing_file(unit,previous);self.existing_file(marker,previous)
             newer=managed/'generations'/('c'*40+'-'+'d'*32)
             newer.mkdir(mode=0o700)
             (managed/'current').unlink();(managed/'current').symlink_to(newer)
@@ -119,10 +127,10 @@ class QwenServiceTests(unittest.TestCase):
     def test_status_probes_installed_generation_after_new_preparation(self):
         with tempfile.TemporaryDirectory() as scratch:
             managed,generation,directory=self.fixture(Path(scratch))
-            directory.mkdir(parents=True)
+            self.existing_directory(directory)
             previous=service.render(generation)
-            (directory/service.UNIT).write_bytes(previous)
-            (managed/'service-unit').write_bytes(previous)
+            self.existing_file(directory/service.UNIT,previous)
+            self.existing_file(managed/'service-unit',previous)
             newer=managed/'generations'/('c'*40+'-'+'d'*32)
             newer.mkdir(mode=0o700)
             (managed/'current').unlink();(managed/'current').symlink_to(newer)
@@ -136,10 +144,10 @@ class QwenServiceTests(unittest.TestCase):
     def test_active_upgrade_requires_stop_and_enable_restarts_new_generation(self):
         with tempfile.TemporaryDirectory() as scratch:
             managed,generation,directory=self.fixture(Path(scratch))
-            directory.mkdir(parents=True)
+            self.existing_directory(directory)
             previous=service.render(generation)
-            (directory/service.UNIT).write_bytes(previous)
-            (managed/'service-unit').write_bytes(previous)
+            self.existing_file(directory/service.UNIT,previous)
+            self.existing_file(managed/'service-unit',previous)
             newer=managed/'generations'/('c'*40+'-'+'d'*32)
             newer.mkdir(mode=0o700)
             (managed/'current').unlink();(managed/'current').symlink_to(newer)
