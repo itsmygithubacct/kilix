@@ -130,14 +130,15 @@ class SessionTests(Fixture):
             return save(files, name, data)
 
         with ThreadPoolExecutor(1) as pool, mock.patch.object(Files, "save", pause_initial_save):
-            future = pool.submit(launch, self.spec(), root=self.runs)
+            future = pool.submit(launch, self.spec(placement="background"), root=self.runs)
             try:
                 self.assertTrue(writing.wait(5))
                 visible = list_runs(root=self.runs)
             finally:
                 resume.set()
             record = future.result()
-        wait(record["run_id"], root=self.runs)
+        completed = wait(record["run_id"], root=self.runs)
+        self.assertEqual(completed["result_code"], 0)
         self.assertEqual(visible, [])
         self.assertEqual(list_runs(root=self.runs)[0]["run_id"], record["run_id"])
 
