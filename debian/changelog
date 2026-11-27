@@ -1,10 +1,10 @@
-kilix (0.2.4~rc1+pi-offline1) UNRELEASED; urgency=medium
+kilix (0.2.4~rc1+zell2+pi-offline1) UNRELEASED; urgency=medium
 
   * Show the pinned Node.js v22.23.5 licence from the package before the Pi
     consent question. Do not download that licence, the runtime, or the
     package until the user accepts.
 
- -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 27 Nov 2026 07:16:09 -0800
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 27 Nov 2026 07:36:20 -0800
 
 kilix (0.2.4~rc1+zell2) UNRELEASED; urgency=medium
 
