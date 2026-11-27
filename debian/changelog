@@ -1,3 +1,10 @@
+kilix (0.2.4~rc1+zell1) UNRELEASED; urgency=medium
+
+  * Install /usr/bin/zell from scripts/zell so a packaged system offers Zell
+    on first use.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 27 Nov 2026 04:39:22 -0800
+
 kilix (0.2.3+packaging15) UNRELEASED; urgency=medium
 
   * Offer the pinned EnCodec converter when a selected model needs conversion.

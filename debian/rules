@@ -82,6 +82,7 @@ ifneq (,$(WITH_KILIX))
 	find $(K) -depth -name __pycache__ -type d -exec rm -rf {} +
 	ln -s ../share/kilix/kilix debian/kilix/usr/bin/kilix
 	ln -s ../share/kilix/kilix-settings debian/kilix/usr/bin/kilix-settings
+	ln -s ../share/kilix/scripts/zell debian/kilix/usr/bin/zell
 endif
 
 # dh_fixperms makes files in libexec executable. The shared SDK installs

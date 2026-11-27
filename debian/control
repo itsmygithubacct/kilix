@@ -29,8 +29,8 @@ Description: terminal desktop built on the Kilix engine
  .
  This package carries the launcher, its configuration, the built-in desktop
  and the Python modules Kilix pins. It installs under /usr/share/kilix and
- adds the command kilix. The terminal engine and the compiled helpers come
- from kilix-engine and kilix-native. Per-user state stays under
+ adds the commands kilix and zell. The terminal engine and the compiled
+ helpers come from kilix-engine and kilix-native. Per-user state stays under
  ~/.local/gpu_terminal.
 
 Package: kilix-native
