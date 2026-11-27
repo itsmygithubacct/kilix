@@ -9,9 +9,11 @@ machine" should not have to know which of those a thing belongs to.
 Nothing is installed here that is not already installed somewhere else in the
 stack. The catalog half calls the same `Installer` the Kilix 95 Start menu
 calls, so a launch and a typed command cannot end up running different builds.
-The agent half downloads the vendor script the rollout tool already pins,
-checks its sha256, and only then executes that file. The URL and the pin are
-printed first.
+The agent half installs a pinned distribution artifact when separate
+publishers agree on its digest. A bootstrap script hash is not that pin:
+those scripts still download a moving "latest" payload. Agents without an
+artifact pin keep the reviewed bootstrap, downloaded, checked, and executed
+as a file. The URL and the pin are printed first.
 
 Drivers are the third kind, and the same rule holds: `kilix install
 nvidia-driver` runs the Plebian-OS helper that owns that install rather than
@@ -47,6 +49,7 @@ import content_app  # noqa: E402
 import techno_soundbanks  # noqa: E402
 import agent_skills  # noqa: E402
 import agent_updates  # noqa: E402
+import provider_artifacts  # noqa: E402
 # The same PATH/prefix resolver serves installation and pane launching.
 from agent_programs import (  # noqa: E402
     resolve_agent_command as _resolve_agent_command,
@@ -134,8 +137,9 @@ def _providers_from_rollout():
 # drifted from the authoritative copy once already — Kimi updates with
 # `upgrade`, not `update` — which is why the import above is tried first.
 # Digests of the vendor bootstrap scripts fetched 2026-09-25. The same pins
-# live on kilix_rollout.Provider. A script that still downloads a moving
-# "latest" payload is a narrower hole than piping an unpinned bootstrap.
+# live on kilix_rollout.Provider. They stay so a changed script is still
+# refused. They are not artifact pins: those scripts download "latest".
+# Pinned archives live in provider_artifacts.
 _FALLBACK_AGENTS = (
     {
         "id": "claude",
@@ -597,9 +601,11 @@ def _install_agent(agent: dict, *, assume_yes: bool) -> int:
         import pi_install
         from pathlib import Path
         return pi_install.install(Path.home(), assume_yes=assume_yes)
-    # The URL and the pin are shown before anything is fetched. The script is
-    # then written to a file and executed. It is never handed to a shell as
-    # text from the network.
+
+
+    artifact = provider_artifacts.ARTIFACTS.get(agent["id"])
+    if artifact is not None:
+        return provider_artifacts.install(agent, artifact, assume_yes=assume_yes)
     url = agent.get("install_url") or ""
     digest = agent.get("install_sha256") or ""
     interpreter = agent.get("install_interpreter") or ""
@@ -608,8 +614,15 @@ def _install_agent(agent: dict, *, assume_yes: bool) -> int:
     print(f"    sha256 {digest}")
     print(f"    documented at {agent['source']}")
     if interpreter not in {"bash", "sh"} or len(digest) != 64 or not url:
-        print(f"kilix install: {agent['label']} has no pinned installer.",
-              file=sys.stderr)
+        if agent["id"] == "grok":
+            print("kilix install: Grok has no pinned distribution artifact. "
+                  "The stable channel is a version pointer, and the binary "
+                  "URL is the same object store as its CDN. No checksum file "
+                  "is published beside that object, so its own response hash "
+                  "is not a second publisher.", file=sys.stderr)
+        else:
+            print(f"kilix install: {agent['label']} has no pinned installer.",
+                  file=sys.stderr)
         return 2
     if not assume_yes:
         try:

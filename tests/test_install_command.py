@@ -235,7 +235,8 @@ class ResolutionTests(unittest.TestCase):
         self.assertEqual(calls[0][0], os.path.join(tmp, ".local/bin/claude"))
 
     def test_a_vendor_install_that_leaves_nothing_is_not_success(self):
-        agent = installer._FALLBACK_AGENTS[0]
+        agent = next(item for item in installer._FALLBACK_AGENTS
+                     if item["id"] == "kimi")
         with mock.patch.object(installer, "_fetch_pinned", return_value=b"echo\n"), \
              mock.patch.object(installer.subprocess, "run",
                                return_value=mock.Mock(returncode=0)), \
@@ -248,7 +249,8 @@ class ResolutionTests(unittest.TestCase):
     def test_an_off_path_landing_is_reported_by_its_path(self):
         import contextlib
         import io
-        agent = installer._FALLBACK_AGENTS[0]
+        agent = next(item for item in installer._FALLBACK_AGENTS
+                     if item["id"] == "kimi")
         landing = "/somewhere/.local/bin/" + agent["command"]
         out = io.StringIO()
         with mock.patch.object(installer, "_fetch_pinned", return_value=b"echo\n"), \
@@ -590,6 +592,299 @@ class PiListingTests(unittest.TestCase):
         ids = {row["id"] for row in installer.rows()}
         self.assertIn("grok", ids)
         self.assertIn("pi", ids)
+
+
+class ArtifactPinTests(unittest.TestCase):
+    """A changed bootstrap hash is not an install. The archive pin is."""
+
+    def test_bootstrap_hashes_stay_on_the_reviewed_scripts(self):
+        expected = {
+            "claude": "3a68d3406cf674e17bed1733a4dcf37805e2e47d87417700007d7e1aa766a944",
+            "codex": "150e3cf675682efeaac115aa3747add3f27887896d04ce6d0b56478d8b428bf6",
+            "kimi": "270a86f2d2304529b6d8a3783fca9534874ebaeecb6cfcc1aebcdb6ce20ae1d7",
+        }
+        for agent in installer._FALLBACK_AGENTS:
+            self.assertEqual(agent["install_sha256"], expected[agent["id"]])
+
+    def test_codex_and_the_other_provider_use_distinct_hosts(self):
+        codex = installer.provider_artifacts.ARTIFACTS["codex"]
+        hosts = {installer.provider_artifacts._host(item["checksum_url"])
+                 for item in codex["publishers"]}
+        self.assertGreaterEqual(len(hosts), 2)
+        claude = installer.provider_artifacts.ARTIFACTS["claude"]
+        self.assertNotEqual(
+            installer.provider_artifacts._host(claude["manifest_url"]),
+            installer.provider_artifacts._host(claude["asset_url"]))
+        self.assertNotIn("grok", installer.provider_artifacts.ARTIFACTS)
+
+    def test_grok_names_the_missing_independent_digest(self):
+        import contextlib
+        import io
+        agent = next(item for item in installer.AGENTS if item["id"] == "grok")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), \
+             mock.patch.object(installer.provider_artifacts, "fetch",
+                               side_effect=AssertionError("fetched")):
+            code = installer._install_agent(agent, assume_yes=True)
+        self.assertEqual(code, 2)
+        self.assertIn("no pinned distribution artifact", err.getvalue())
+        self.assertIn("checksum file", err.getvalue())
+
+    def test_declining_an_artifact_downloads_nothing(self):
+        import builtins
+        agent = next(item for item in installer._FALLBACK_AGENTS
+                     if item["id"] == "codex")
+        calls = []
+        real_input = builtins.input
+        builtins.input = lambda *args: "n"
+        try:
+            with mock.patch.object(installer.provider_artifacts, "fetch",
+                                   side_effect=lambda *a, **k: calls.append(a)):
+                code = installer._install_agent(agent, assume_yes=False)
+        finally:
+            builtins.input = real_input
+        self.assertEqual(code, 1)
+        self.assertEqual(calls, [])
+
+    def test_publishers_that_disagree_do_not_download_the_archive(self):
+        artifact, platform, documents = _fake_codex_documents()
+        first = artifact["publishers"][0]["checksum_url"]
+        documents[first] = b"not the pinned checksum\n"
+        seen = []
+
+        def fetch_to(url, dest, *, timeout):
+            seen.append(url)
+            if url.endswith(".tar.gz"):
+                raise AssertionError("archive downloaded after a disagreement")
+            dest.write_bytes(documents[url])
+            return __import__("hashlib").sha256(documents[url]).hexdigest()
+
+        agent = {"id": "codex", "label": "Codex", "command": "codex"}
+        code = installer.provider_artifacts.install(
+            agent, artifact, assume_yes=True, fetch_to=fetch_to,
+            probe=lambda path: (0, artifact["version"]), machine="x86_64")
+        self.assertEqual(code, 1)
+        self.assertTrue(any(url == first for url in seen))
+        self.assertFalse(any(url.endswith(".tar.gz") for url in seen))
+
+    def test_a_matching_package_is_linked_only_after_its_version_matches(self):
+        import hashlib
+        import tarfile
+        artifact, platform, documents = _fake_codex_documents()
+        binary = b"#!/bin/sh\necho codex 9.9.9\n"
+        archive = _tar_bytes({"bin/codex": binary})
+        url = artifact["publishers"][0]["asset_url"].format(asset=platform["asset"])
+        documents[url] = archive
+        artifact["platforms"]["x86_64"]["sha256"] = hashlib.sha256(archive).hexdigest()
+        _retarget_codex_digests(artifact, documents)
+
+        def fetch_to(url, dest, *, timeout):
+            dest.write_bytes(documents[url])
+            return hashlib.sha256(documents[url]).hexdigest()
+
+        agent = {"id": "codex", "label": "Codex", "command": "codex"}
+        with tempfile.TemporaryDirectory() as home:
+            with mock.patch.object(
+                    installer.provider_artifacts.os.path, "expanduser",
+                    side_effect=lambda path: path.replace("~", home, 1)):
+                bad = installer.provider_artifacts.install(
+                    agent, artifact, assume_yes=True, fetch_to=fetch_to,
+                    probe=lambda path: (0, "codex 0.0.1"), machine="x86_64")
+                self.assertEqual(bad, 1)
+                self.assertFalse((Path(home) / ".local/bin/codex").exists())
+                good = installer.provider_artifacts.install(
+                    agent, artifact, assume_yes=True, fetch_to=fetch_to,
+                    probe=lambda path: (0, "codex 9.9.9"), machine="x86_64")
+                link = Path(home) / ".local/bin/codex"
+                self.assertEqual(good, 0)
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(link.resolve().read_bytes(), binary)
+                previous = link.resolve()
+                refused = installer.provider_artifacts.install(
+                    agent, artifact, assume_yes=True, fetch_to=fetch_to,
+                    probe=lambda path: (0, "codex 9.9.90"), machine="x86_64")
+                self.assertEqual(refused, 1)
+                self.assertEqual(link.resolve(), previous)
+                self.assertEqual(link.read_bytes(), binary)
+
+
+    def test_a_manifest_mismatch_does_not_download_the_archive(self):
+        import hashlib
+        import json
+        artifact = json.loads(json.dumps(
+            installer.provider_artifacts.ARTIFACTS["claude"]))
+        platform = artifact["platforms"]["x86_64"]
+        manifest = {"version": artifact["version"], "platforms": {
+            platform["manifest_key"]: {"checksum": "ab" * 32}}}
+        documents = {
+            artifact["checksum_url"]: b"",
+            artifact["metadata_url"]: b"",
+            artifact["manifest_url"]: json.dumps(manifest).encode(),
+        }
+        # Checksum and release documents are built to match the archive pin
+        # so the failure is specifically the manifest.
+        sums = f"{platform['sha256']}  {platform['asset']}\n".encode()
+        documents[artifact["checksum_url"]] = sums
+        artifact["checksum_sha256"] = hashlib.sha256(sums).hexdigest()
+        release = {"tag_name": artifact["tag"], "assets": [
+            {"name": platform["asset"], "digest": "sha256:" + platform["sha256"]},
+            {"name": artifact["checksum_name"],
+             "digest": "sha256:" + artifact["checksum_sha256"]},
+        ]}
+        documents[artifact["metadata_url"]] = json.dumps(release).encode()
+        seen = []
+
+        def fetch_to(url, dest, *, timeout):
+            seen.append(url)
+            if "{asset}" in url or url.endswith(".tar.gz"):
+                raise AssertionError(url)
+            dest.write_bytes(documents[url])
+            return hashlib.sha256(documents[url]).hexdigest()
+
+        agent = {"id": "claude", "label": "Claude Code", "command": "claude"}
+        code = installer.provider_artifacts.install(
+            agent, artifact, assume_yes=True, fetch_to=fetch_to,
+            probe=lambda path: (0, artifact["version"]), machine="x86_64")
+        self.assertEqual(code, 1)
+        self.assertNotIn(artifact["asset_url"].format(asset=platform["asset"]), seen)
+
+    def test_a_matching_binary_is_placed_only_after_its_version_matches(self):
+        import hashlib
+        import json
+        artifact = json.loads(json.dumps(
+            installer.provider_artifacts.ARTIFACTS["claude"]))
+        artifact["version"] = "9.9.9"
+        artifact["tag"] = "v9.9.9"
+        platform = artifact["platforms"]["x86_64"]
+        binary = b"#!/bin/sh\necho claude 9.9.9\n"
+        archive = _tar_bytes({platform["member"]: binary})
+        platform["sha256"] = hashlib.sha256(archive).hexdigest()
+        platform["binary_sha256"] = hashlib.sha256(binary).hexdigest()
+        sums = f"{platform['sha256']}  {platform['asset']}\n".encode()
+        artifact["checksum_sha256"] = hashlib.sha256(sums).hexdigest()
+        release = {"tag_name": artifact["tag"], "assets": [
+            {"name": platform["asset"], "digest": "sha256:" + platform["sha256"]},
+            {"name": artifact["checksum_name"],
+             "digest": "sha256:" + artifact["checksum_sha256"]},
+        ]}
+        manifest = {"version": artifact["version"], "platforms": {
+            platform["manifest_key"]: {"checksum": platform["binary_sha256"]}}}
+        archive_url = artifact["asset_url"].format(asset=platform["asset"])
+        documents = {
+            artifact["checksum_url"]: sums,
+            artifact["metadata_url"]: json.dumps(release).encode(),
+            artifact["manifest_url"]: json.dumps(manifest).encode(),
+            archive_url: archive,
+        }
+
+        def fetch_to(url, dest, *, timeout):
+            dest.write_bytes(documents[url])
+            return hashlib.sha256(documents[url]).hexdigest()
+
+        agent = {"id": "claude", "label": "Claude Code", "command": "claude"}
+        with tempfile.TemporaryDirectory() as home:
+            home_path = Path(home)
+            with mock.patch.object(
+                    installer.provider_artifacts.os.path, "expanduser",
+                    side_effect=lambda path: path.replace("~", home, 1)):
+                mismatched = json.loads(json.dumps(artifact))
+                mismatched["platforms"]["x86_64"]["binary_sha256"] = "cd" * 32
+                bad_manifest = json.loads(json.dumps(manifest))
+                bad_manifest["platforms"][platform["manifest_key"]]["checksum"] = "cd" * 32
+                documents[artifact["manifest_url"]] = json.dumps(bad_manifest).encode()
+                refused = installer.provider_artifacts.install(
+                    agent, mismatched, assume_yes=True, fetch_to=fetch_to,
+                    probe=lambda path: (0, "claude 9.9.9"), machine="x86_64")
+                self.assertEqual(refused, 1)
+                self.assertFalse((home_path / ".local/bin/claude").exists())
+                self.assertFalse((home_path / ".local/bin/.claude.kilix-new").exists())
+                documents[artifact["manifest_url"]] = json.dumps(manifest).encode()
+                bad = installer.provider_artifacts.install(
+                    agent, artifact, assume_yes=True, fetch_to=fetch_to,
+                    probe=lambda path: (0, "claude 0.0.1"), machine="x86_64")
+                self.assertEqual(bad, 1)
+                self.assertFalse((home_path / ".local/bin/claude").exists())
+                good = installer.provider_artifacts.install(
+                    agent, artifact, assume_yes=True, fetch_to=fetch_to,
+                    probe=lambda path: (0, "claude 9.9.9"), machine="x86_64")
+                placed = home_path / ".local/bin/claude"
+                self.assertEqual(good, 0)
+                self.assertTrue(placed.is_file())
+                self.assertFalse(placed.is_symlink())
+                self.assertEqual(placed.read_bytes(), binary)
+
+    def test_an_escaping_archive_member_is_refused(self):
+        archive = _tar_bytes({"../escape": b"nope"})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad.tar.gz"
+            path.write_bytes(archive)
+            with self.assertRaises(RuntimeError):
+                installer.provider_artifacts._member_bytes(path, "claude")
+
+    def test_an_unknown_machine_is_refused_before_download(self):
+        calls = []
+        agent = {"id": "codex", "label": "Codex", "command": "codex"}
+        code = installer.provider_artifacts.install(
+            agent, installer.provider_artifacts.ARTIFACTS["codex"],
+            assume_yes=True,
+            fetch_to=lambda *args, **kwargs: calls.append(args),
+            machine="i686")
+        self.assertEqual(code, 2)
+        self.assertEqual(calls, [])
+
+
+def _tar_bytes(members: dict) -> bytes:
+    import io
+    import tarfile
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as handle:
+        for name, payload in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(payload)
+            info.mode = 0o755
+            handle.addfile(info, io.BytesIO(payload))
+    return buffer.getvalue()
+
+
+def _fake_codex_documents():
+    import hashlib
+    import json
+    artifact = json.loads(json.dumps(
+        installer.provider_artifacts.ARTIFACTS["codex"]))
+    artifact["version"] = "9.9.9"
+    artifact["tag"] = "rust-v9.9.9"
+    platform = artifact["platforms"]["x86_64"]
+    platform["sha256"] = "ab" * 32
+    sums = f"{platform['sha256']}  {platform['asset']}\n".encode()
+    artifact["checksum_sha256"] = hashlib.sha256(sums).hexdigest()
+    release = {"tag_name": artifact["tag"], "assets": [
+        {"name": platform["asset"], "digest": "sha256:" + platform["sha256"]},
+        {"name": artifact["checksum_name"],
+         "digest": "sha256:" + artifact["checksum_sha256"]},
+    ]}
+    body = json.dumps(release).encode()
+    documents = {}
+    for publisher in artifact["publishers"]:
+        documents[publisher["checksum_url"]] = sums
+        documents[publisher["metadata_url"]] = body
+    return artifact, platform, documents
+
+
+def _retarget_codex_digests(artifact, documents):
+    import hashlib
+    import json
+    platform = artifact["platforms"]["x86_64"]
+    sums = f"{platform['sha256']}  {platform['asset']}\n".encode()
+    artifact["checksum_sha256"] = hashlib.sha256(sums).hexdigest()
+    release = {"tag_name": artifact["tag"], "assets": [
+        {"name": platform["asset"], "digest": "sha256:" + platform["sha256"]},
+        {"name": artifact["checksum_name"],
+         "digest": "sha256:" + artifact["checksum_sha256"]},
+    ]}
+    body = json.dumps(release).encode()
+    for publisher in artifact["publishers"]:
+        documents[publisher["checksum_url"]] = sums
+        documents[publisher["metadata_url"]] = body
 
 
 if __name__ == "__main__":
