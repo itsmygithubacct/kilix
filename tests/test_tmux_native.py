@@ -13,6 +13,8 @@ import tempfile
 import time
 import unittest
 
+from _env_support import sandbox_env
+
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "config"))
@@ -118,7 +120,7 @@ class NativeSessionTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.sock = os.path.join(self.temp.name, "tmux.sock")
         self.listen = os.path.join(self.temp.name, "bridge.sock")
-        self.env = os.environ.copy()
+        self.env = sandbox_env()
         self.env.pop("TMUX", None)
         if CONTROL_ROOT is not None and str(CONTROL_ROOT) not in ("", "."):
             self.env["KILIX_TMUX_MODULE_ROOT"] = str(CONTROL_ROOT)
@@ -318,8 +320,7 @@ class LauncherTests(unittest.TestCase):
             text,
         )
         self.assertIn('exec "$_self" serve "$_mux_name"', text)
-        env = os.environ.copy()
-        env.pop("KITTY_LISTEN_ON", None)
+        env = sandbox_env()
         for args in (["mux", "--help"], ["mux", "--native", "--help"]):
             result = subprocess.run(
                 [str(launcher), *args], env=env, capture_output=True, text=True,
