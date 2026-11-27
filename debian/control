@@ -21,7 +21,7 @@ Architecture: all
 Depends: kilix-engine, kilix-native, kilix-tui-utils (>= 0.3.1+packaging2),
  dbus-daemon, git, polkitd, procps, python3, python3-dbus, python3-kilix-tmux,
  util-linux, ${misc:Depends}
-Recommends: kilix-multiplexer
+Recommends: kilix-multiplexer, tmux
 Description: terminal desktop built on the Kilix engine
  Kilix turns a GPU terminal into a small desktop: tabs and panes that outlive
  the window, a settings panel, a file and application launcher, session

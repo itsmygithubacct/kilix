@@ -185,6 +185,24 @@ if [ "${1:-}" = image ]; then
   set -- icat "$@"
 fi
 
+# Installed Tmux Manager wins before engine setup. Source-install flags and a
+# checkout without tmux-tui return so the later installer can run. A packaged
+# tree with no manager names the package and does not clone.
+_kilix_prefer_installed_tmux_tui() {
+  case "${2:-}" in
+    --install-only|--force-install|--with-tb|--without-tb) return 0 ;;
+  esac
+  _tmux_on_path=$(command -v tmux-tui 2>/dev/null || true)
+  if [ -n "$_tmux_on_path" ] && [ -x "$_tmux_on_path" ]; then
+    shift
+    exec "$_tmux_on_path" "$@"
+  fi
+  if [ -f "$KILIX_HOME/PACKAGED" ] && [ ! -L "$KILIX_HOME/PACKAGED" ]; then
+    echo "apt install tmux-tui" >&2
+    exit 1
+  fi
+}
+
 # These commands also work before engine/storage setup. Model inspection needs
 # the pinned Content package, but never initializes shared settings or receipts.
 case "${1:-}" in
@@ -263,9 +281,12 @@ case "${1:-}" in
     # Keep the interactive manager path; explicit control is headless and
     # runs before any engine/storage setup, with a mandatory socket.
     case "${2:-}" in
-      ''|--install-only|--force-install|--with-tb|--without-tb) ;;
+      '') _kilix_prefer_installed_tmux_tui "$@" ;;
+      --install-only|--force-install|--with-tb|--without-tb) ;;
       *) shift; exec python3 -B "$KILIX_HOME/config/tmux_control.py" "$@" ;;
     esac ;;
+  tmux-manager|tmux-tui)
+    _kilix_prefer_installed_tmux_tui "$@" ;;
   # Kilix's own commands first, in one screen: agents learn the CLI from this,
   # and the engine's option list says nothing about panes (2026-09-29 route
   # benchmark). Answered here, before setup, so asking for help never rewrites
@@ -4165,6 +4186,18 @@ print(apps_root())
         *) break ;;
       esac
     done
+    # Installed manager first. Source flags still run the checkout installer.
+    # A packaged tree with no manager names the package and does not clone.
+    if [ "$_tmux_install_only" = 0 ] && [ "$_tmux_force" = 0 ] && [ -z "$_tmux_tb_mode" ]; then
+      _tmux_on_path=$(command -v tmux-tui 2>/dev/null || true)
+      if [ -n "$_tmux_on_path" ] && [ -x "$_tmux_on_path" ]; then
+        exec "$_tmux_on_path" "$@"
+      fi
+      if [ -f "$KILIX_HOME/PACKAGED" ] && [ ! -L "$KILIX_HOME/PACKAGED" ]; then
+        echo "apt install tmux-tui" >&2
+        exit 1
+      fi
+    fi
     _tmux_installer=("$KILIX_HOME/scripts/install-tmux-tui.sh")
     [ "$_tmux_force" = 0 ] || _tmux_installer+=(--force)
     [ -z "$_tmux_tb_mode" ] || _tmux_installer+=("$_tmux_tb_mode")
@@ -7066,6 +7099,10 @@ if [ "${1:-}" = "mux" ]; then
       shift ;;
   esac
   [ $# -le 1 ] || { echo "usage: $_self mux [a|attach] [session-name]" >&2; exit 2; }
+  command -v tmux >/dev/null 2>&1 || {
+    echo "kilix mux: needs tmux (session multiplexing) — not found; apt install tmux" >&2
+    exit 1
+  }
   _mux_name="${1:-main}"
   if [ -z "${KILIX_IN_OVERLAY:-}" ] && [ -n "${KITTY_WINDOW_ID:-}" ] \
        && [ -n "${KITTY_LISTEN_ON:-}" ] && [ -x "$KITTEN" ]; then
@@ -7127,7 +7164,7 @@ fi
 case "${1:-}" in
   serve|attach|view)
     command -v tmux >/dev/null 2>&1 || {
-      echo "kilix $1: needs tmux (session multiplexing) — not found" >&2; exit 1; }
+      echo "kilix $1: needs tmux (session multiplexing) — not found; apt install tmux" >&2; exit 1; }
     _rundir="$KILIX_SESSION_HOME/tmux"
     if mkdir -p "$_rundir"; then chmod 700 "$_rundir" 2>/dev/null || true; fi
     _sock="$_rundir/tmux.sock"

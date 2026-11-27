@@ -140,11 +140,96 @@ class KilixLauncherTests(unittest.TestCase):
     def test_tmux_command_uses_the_pinned_tui_installer(self):
         launcher = (ROOT / "kilix").read_text()
         installer = (ROOT / "scripts" / "install-tmux-tui.sh").read_text()
+        rules = (ROOT / "debian" / "rules").read_text()
+        control = (ROOT / "debian" / "control").read_text()
         self.assertIn("tmux|tmux-manager|tmux-tui)", launcher)
         self.assertIn("install-tmux-tui.sh", launcher)
+        self.assertIn("_kilix_prefer_installed_tmux_tui", launcher)
+        self.assertIn("apt install tmux-tui", launcher)
+        self.assertIn(
+            "kilix mux: needs tmux (session multiplexing) — not found; apt install tmux",
+            launcher,
+        )
+        self.assertIn(
+            "needs tmux (session multiplexing) — not found; apt install tmux",
+            launcher,
+        )
         self.assertIn("TMUX_TUI_REF", installer)
         self.assertIn("TMUX_CLI_REF", installer)
         self.assertIn("--with-tb", installer)
+        self.assertIn("rm -f $(K)/scripts/install-tmux-tui.sh", rules)
+        self.assertIn("Recommends: kilix-multiplexer, tmux", control)
+
+    def test_bare_tmux_uses_an_installed_manager_or_names_the_package(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bindir = root / "bin"
+            bindir.mkdir()
+            stamp = root / "stamp"
+            manager = bindir / "tmux-tui"
+            manager.write_text(
+                "#!/bin/sh\n"
+                "printf 'manager:%s\\n' \"$*\" > \"$TMUX_TUI_STAMP\"\n"
+                "exit 0\n"
+            )
+            manager.chmod(0o755)
+            env = sandbox_env(
+                HOME=str(root / "home"),
+                PATH=f"{bindir}:/usr/bin:/bin",
+                TMUX_TUI_STAMP=str(stamp),
+            )
+            env.pop("TMUX", None)
+            for command in (("tmux",), ("tmux-manager", "--flag"), ("tmux-tui",)):
+                stamp.unlink(missing_ok=True)
+                result = subprocess.run(
+                    ["bash", str(ROOT / "kilix"), *command],
+                    cwd=root,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(stamp.read_text(),
+                                 "manager:" + " ".join(command[1:]) + "\n")
+                self.assertFalse((root / "home").exists())
+
+            stamp.unlink(missing_ok=True)
+            helped = subprocess.run(
+                ["bash", str(ROOT / "kilix"), "tmux", "--help"],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(helped.returncode, 0, helped.stderr)
+            self.assertIn("type TARGET TEXT --wait SECONDS", helped.stdout)
+            self.assertFalse(stamp.exists())
+
+            packaged = root / "packaged-tree"
+            packaged.mkdir()
+            target = packaged / "kilix"
+            target.write_bytes((ROOT / "kilix").read_bytes())
+            target.chmod(0o755)
+            (packaged / "PACKAGED").write_text("deb\n")
+            bare = sandbox_env(
+                HOME=str(root / "home"),
+                PATH="/usr/bin:/bin",
+            )
+            bare.pop("TMUX", None)
+            for command in (("tmux",), ("tmux-tui",)):
+                missing = subprocess.run(
+                    ["bash", str(target), *command],
+                    cwd=root,
+                    env=bare,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                self.assertEqual(missing.returncode, 1, missing.stderr)
+                self.assertEqual(missing.stderr.strip(), "apt install tmux-tui")
+                self.assertFalse((root / "home").exists())
 
     def test_games_play_is_advertised_and_host_owned(self):
         """`kilix games play GAME` is a cross-repo contract.
