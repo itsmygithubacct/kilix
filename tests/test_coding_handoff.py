@@ -66,6 +66,9 @@ class ResumeTests(unittest.TestCase):
     def test_replacement_waits_for_original_exit(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {'HOME': temp}):
             root=Path(temp); canary=root/'started'; program=root/'client'
+            long_home = root / ('ü' * 55)
+            long_home.mkdir(mode=0o700)
+            os.environ['HOME'] = str(long_home)
             program.write_text('#!'+sys.executable+'\nimport os,pathlib\npathlib.Path(os.environ["CANARY"]).write_text("started")\n')
             program.chmod(0o700)
             old=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)'])
@@ -77,6 +80,8 @@ class ResumeTests(unittest.TestCase):
             try:
                 with patch.object(h,'inspect_window',return_value=record): receipt=h.prepare({},True)['receipt']
                 self.assertEqual(h.read_private(receipt)['state'],'waiting')
+                self.assertTrue(Path(receipt).is_relative_to(long_home))
+                self.assertLessEqual(len(os.fsencode(h.read_private(receipt)['socket'])),107)
                 h.release(receipt); h.commit(receipt); time.sleep(.2); self.assertFalse(canary.exists())
                 old.terminate(); old.wait(timeout=5)
                 deadline=time.monotonic()+5

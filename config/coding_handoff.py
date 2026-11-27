@@ -199,6 +199,21 @@ def tmux_call(record, *arguments):
                           timeout=10, check=True)
 
 
+def handoff_socket(directory):
+    path = directory / 'tmux.sock'
+    if len(os.fsencode(path)) <= 107:
+        return path
+    # Keep the receipt in the user's state tree. Only the Unix socket needs
+    # a shorter address, shared by tmux, its waiter and later attach commands.
+    runtime = Path('/tmp') / f'kilix-handoff-{os.getuid()}'
+    runtime.mkdir(mode=0o700, exist_ok=True)
+    info = runtime.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o700):
+        raise ValueError('handoff socket directory must be private and owned')
+    return runtime / (os.urandom(16).hex() + '.sock')
+
+
 def prepare(window, background):
     record = inspect_window(window, background=background)
     key = hashlib.sha256((record['provider'] + ':' + record['session_id']).encode()).hexdigest()
@@ -220,7 +235,7 @@ def prepare(window, background):
             tmux = shutil.which('tmux')
             if not tmux:
                 raise ValueError('tmux is not installed; original session retained')
-            record.update(tmux=tmux, socket=str(directory / 'tmux.sock'),
+            record.update(tmux=tmux, socket=str(handoff_socket(directory)),
                           tmux_session=record['provider'] + '-' + record['session_id'][:32])
             record['attach'] = shlex.join([tmux, '-S', record['socket'], 'attach-session', '-t', record['tmux_session']])
         write(receipt, record)
