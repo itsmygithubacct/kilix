@@ -1,3 +1,9 @@
+kilix (0.2.4~rc1+zell2+pi-offline1+agents1+native1+granite1+mux1+ask1) UNRELEASED; urgency=medium
+
+  * Handle keyboard interrupts at the Ask request and close prompts.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 27 Nov 2026 18:26:44 -0000
+
 kilix (0.2.4~rc1+zell2+pi-offline1+agents1+native1+granite1+mux1) UNRELEASED; urgency=medium
 
   * Show mux usage before looking for a terminal engine.
