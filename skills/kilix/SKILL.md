@@ -133,9 +133,15 @@ unverified. Keep that uncertainty explicit and avoid resending a pending line.
 separate Enter. For an already pending line, use `key TARGET Enter` without
 retyping it. `key` accepts named keys, including Enter. A response
 with `submitted: true` records input submission; command completion remains
-unknown until separately observed. Use `--dry-run` to validate and resolve
-a request without mutation. Close only the exact session within the user's
-requested scope. Implementation selection uses `KILIX_TMUX_CLI` or
-`KILIX_TMUX_MODULE_ROOT`; these do not choose a socket or install anything.
+unknown until separately observed. `type TARGET TEXT --wait SECONDS` waits
+for a POSIX shell command and reports `exit_code` (or `completion: timeout`).
+It does not finish a full-screen program or a command that never returns.
+`read TARGET --since CURSOR` returns rows after a cursor from an earlier read
+or type. `--max-bytes N` (256 to 1048576) caps that text and keeps both ends.
+Use `--dry-run` to validate and resolve a request without mutation. Close
+only the exact session within the user's requested scope. The installed
+`python3-kilix-tmux` package is used first; a checkout uses
+`third_party/kilix-tmux`. `KILIX_TMUX_CLI` or `KILIX_TMUX_MODULE_ROOT`
+select an implementation and do not choose a socket.
 
 For persistent PTY session management, use `kilix-pty`.

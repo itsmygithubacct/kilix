@@ -21,8 +21,12 @@ def stage(destination):
         shutil.copy2(SOURCE.parent / 'config' / name, config / name)
     for source in (SOURCE.parent / 'config').glob('agent_*.py'):
         shutil.copy2(source, config / source.name)
-    for name in ('kilix_sdk', 'kilix_tmux'):
-        copy_tree(SOURCE.parent / 'config' / name, config / name)
+    copy_tree(SOURCE.parent / 'config' / 'kilix_sdk', config / 'kilix_sdk')
+    # The Debian package owns the controller. A Windows bundle still needs the
+    # pinned tree; a fixture that has not initialised the pin keeps config/.
+    pinned = SOURCE.parent / 'third_party' / 'kilix-tmux' / 'kilix_tmux'
+    bundled = SOURCE.parent / 'config' / 'kilix_tmux'
+    copy_tree(pinned if pinned.is_dir() else bundled, config / 'kilix_tmux')
     shutil.copy2(SOURCE.parent / 'kilix-settings', shared / 'kilix-settings')
     (shared / 'scripts').mkdir(exist_ok=True)
     shutil.copy2(SOURCE.parent / 'scripts/transcript-view.py', shared / 'scripts/transcript-view.py')

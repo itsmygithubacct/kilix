@@ -312,6 +312,8 @@ Append the following operation and arguments to that prefix:
 | `read PANE --lines 80` | Read bounded pane output. |
 | `send PANE 'TEXT'` | Send exact literal text with no Enter. |
 | `type PANE 'TEXT'` | Send literal text, then separate Enter. |
+| `type PANE 'TEXT' --wait SECONDS` | Submit and report `exit_code`, or `timeout`. |
+| `read PANE --since CURSOR` | Rows after a cursor from an earlier read or type. |
 | `key PANE Enter` | Send an explicit key. |
 | `rename SESSION NEW_NAME` | Rename the exact session. |
 | `close SESSION` | Close the exact session. |
@@ -320,14 +322,18 @@ Use a stable `%N` pane ID or numeric `NAME:WINDOW.PANE` for I/O. Use exact sessi
 names or `$N` IDs for session operations; single-quote `$N` so the shell does not
 expand it. Literal `send` must not execute or append Enter. Read the target to
 verify input or completion. `--dry-run` validates without mutation. No-argument
-`kilix tmux` opens the interactive manager. `KILIX_TMUX_CLI` and
-`KILIX_TMUX_MODULE_ROOT` select implementations, never a different socket.
+`kilix tmux` opens the interactive manager. The installed `python3-kilix-tmux`
+package is used first; a checkout uses `third_party/kilix-tmux`.
+`KILIX_TMUX_CLI` and `KILIX_TMUX_MODULE_ROOT` select implementations, never a
+different socket. `--max-bytes N` caps text from `read` and from `type --wait`.
 
 For Needle tmux, use the dedicated job/tools, not the pane parser:
 `kilix-needle tmux --socket SOCKET --agent --json --yes 'send "TEXT" to %3'`.
 MCP `kilix_tmux_act` takes `socket`, `request`, and, for authorized input or close,
-`confirm_risky: true`. Forms include `list sessions`, `read %3 last 80 lines`,
-`send "TEXT" to %3` (no Enter), and `type "TEXT" in %3` (with Enter).
+`confirm_risky: true`. Optional act fields `wait`, `since` and `max_bytes` are
+not part of the natural-language grammar. Forms include `list sessions`,
+`read %3 last 80 lines`, `send "TEXT" to %3` (no Enter), and `type "TEXT" in %3`
+(with Enter). Without `wait`, completion stays unknown.
 Choose a quote delimiter absent from the payload; the grammar does not unescape
 text. Read/resolve targets through the same socket.
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -20,9 +21,13 @@ send writes literal text without Enter; type sends text then separate Enter.
 send/type accept --text-file FILE (- for stdin); text is preserved, not trimmed.
 key TARGET Enter submits an already pending line without retyping it.
 Submission does not establish command completion. Reads are bounded.
+type TARGET TEXT --wait SECONDS waits for a shell command and reports exit_code.
+read TARGET --since CURSOR returns only rows after that cursor.
+--max-bytes N caps returned text (256 to 1048576), keeping both ends.
 
-KILIX_TMUX_CLI selects an executable. KILIX_TMUX_MODULE_ROOT selects an
-import root. Neither selects a socket. No server discovery or installation.
+The installed python3-kilix-tmux package is used first. A source checkout
+uses third_party/kilix-tmux. KILIX_TMUX_CLI selects an executable.
+KILIX_TMUX_MODULE_ROOT selects an import root. Neither selects a socket.
 With no arguments, kilix tmux opens the interactive Tmux Manager.
 """
 
@@ -35,6 +40,42 @@ def fail(message: str, args: list[str], exit_code: int = 2) -> int:
     else:
         print(f'kilix tmux: {message}', file=sys.stderr)
     return exit_code
+
+
+def _packaged() -> bool:
+    marker = Path(__file__).resolve().parent.parent / 'PACKAGED'
+    return marker.is_file() and not marker.is_symlink()
+
+
+def _exec_module(module_root: Path, args: list[str]) -> None:
+    env = os.environ.copy()
+    prefix = str(module_root.resolve())
+    current = env.get('PYTHONPATH')
+    env['PYTHONPATH'] = prefix if not current else prefix + os.pathsep + current
+    os.execve(sys.executable, [sys.executable, '-P', '-B', '-m', 'kilix_tmux', *args], env)
+
+
+def _installed_kilix_tmux() -> bool:
+    """True when dist-packages (or another path) provides the module.
+
+    This script's directory is config/. A leftover copy there must not hide
+    the installed package, and it is not itself the installed package.
+    """
+    script_dir = Path(__file__).resolve().parent
+    saved = sys.path[:]
+    sys.path[:] = [entry for entry in saved
+                   if Path(entry or os.curdir).resolve() != script_dir]
+    try:
+        spec = importlib.util.find_spec('kilix_tmux')
+    finally:
+        sys.path[:] = saved
+    origin = getattr(spec, 'origin', None) if spec is not None else None
+    if not origin:
+        return False
+    package = Path(origin).resolve().parent
+    if package == script_dir / 'kilix_tmux':
+        return False
+    return (package / '__main__.py').is_file()
 
 
 def main(args: list[str] | None = None) -> int:
@@ -56,26 +97,28 @@ def main(args: list[str] | None = None) -> int:
 
     # Overrides select one implementation, never a fallback server. An invalid
     # explicit selection is an error instead of trying a different executable.
-    cli = os.environ.get('KILIX_TMUX_CLI')
-    root = os.environ.get('KILIX_TMUX_MODULE_ROOT')
-    if cli:
-        executable = shutil.which(cli)
+    if 'KILIX_TMUX_CLI' in os.environ:
+        cli = os.environ['KILIX_TMUX_CLI']
+        executable = shutil.which(cli) if cli else None
         if executable is None:
             return fail('KILIX_TMUX_CLI is not executable', args, 7)
         os.execv(executable, [executable, *args])
-    if root:
-        module_root = Path(root)
-    else:
-        module_root = Path(__file__).resolve().parent
-    if (module_root / 'kilix_tmux' / '__main__.py').is_file():
-        env = dict(os.environ)
-        env['PYTHONPATH'] = str(module_root.resolve()) + (
-            os.pathsep + env['PYTHONPATH'] if env.get('PYTHONPATH') else '')
-        os.execve(sys.executable, [sys.executable, '-P', '-B', '-m', 'kilix_tmux', *args], env)
-    if root:
+    if 'KILIX_TMUX_MODULE_ROOT' in os.environ:
+        root = os.environ['KILIX_TMUX_MODULE_ROOT']
+        module_root = Path(root) if root else Path()
+        if (module_root / 'kilix_tmux' / '__main__.py').is_file():
+            _exec_module(module_root, args)
         return fail('KILIX_TMUX_MODULE_ROOT does not contain kilix_tmux', args, 7)
-    return fail('kilix-tmux is unavailable; select KILIX_TMUX_CLI or '
-                'KILIX_TMUX_MODULE_ROOT', args, 7)
+    if _installed_kilix_tmux():
+        os.execve(sys.executable, [sys.executable, '-P', '-B', '-m', 'kilix_tmux', *args],
+                  os.environ.copy())
+    pin = Path(__file__).resolve().parent.parent / 'third_party' / 'kilix-tmux'
+    if (pin / 'kilix_tmux' / '__main__.py').is_file():
+        _exec_module(pin, args)
+    if _packaged():
+        return fail('apt install python3-kilix-tmux', args, 7)
+    return fail('kilix-tmux is unavailable; apt install python3-kilix-tmux '
+                'or select KILIX_TMUX_CLI or KILIX_TMUX_MODULE_ROOT', args, 7)
 
 
 if __name__ == '__main__':
