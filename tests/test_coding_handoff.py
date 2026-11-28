@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'config'))
 import coding_handoff as h
 from coding_launch import capture, identity
 from coding_resume import clean_environment, log_identity, resume_argv
+from tmux_servers import registry_path
 
 class ResumeTests(unittest.TestCase):
     def setUp(self):
@@ -64,7 +65,8 @@ class ResumeTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('tmux'), 'isolated tmux fixture requires tmux')
     def test_replacement_waits_for_original_exit(self):
-        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {'HOME': temp}):
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.dict(os.environ, {'HOME': temp, 'XDG_RUNTIME_DIR': temp}):
             root=Path(temp); canary=root/'started'; program=root/'client'
             long_home = root / ('ü' * 55)
             long_home.mkdir(mode=0o700)
@@ -81,7 +83,12 @@ class ResumeTests(unittest.TestCase):
                 with patch.object(h,'inspect_window',return_value=record): receipt=h.prepare({},True)['receipt']
                 self.assertEqual(h.read_private(receipt)['state'],'waiting')
                 self.assertTrue(Path(receipt).is_relative_to(long_home))
-                self.assertLessEqual(len(os.fsencode(h.read_private(receipt)['socket'])),107)
+                saved = h.read_private(receipt)
+                self.assertLessEqual(len(os.fsencode(saved['socket'])),107)
+                entry = json.loads(registry_path(saved['socket']).read_text())
+                self.assertEqual(entry['label'], 'codex fixture')
+                self.assertEqual(entry['socket'], saved['socket'])
+                self.assertEqual(entry['attach'], saved['attach'])
                 h.release(receipt); h.commit(receipt); time.sleep(.2); self.assertFalse(canary.exists())
                 old.terminate(); old.wait(timeout=5)
                 deadline=time.monotonic()+5
@@ -96,7 +103,7 @@ class ResumeTests(unittest.TestCase):
     def test_server_loss_and_failed_exec_preserve_recovery(self):
         for lose_server in (True, False):
             with self.subTest(lose_server=lose_server), tempfile.TemporaryDirectory() as temp, \
-                    patch.dict(os.environ, {'HOME':temp}):
+                    patch.dict(os.environ, {'HOME':temp, 'XDG_RUNTIME_DIR':temp}):
                 old=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)'])
                 record={'provider':'codex','session_id':'failure-fixture','rollout_path':temp+'/log',
                         'pane':1,'broker':'fixture','broker_binding':{'session':'fixture','started_millis':123},'processes':[identity(old.pid)],'cwd':temp,

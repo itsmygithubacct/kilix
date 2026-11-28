@@ -7173,6 +7173,11 @@ if [ "${1:-}" = "share" ]; then
   KILIX_KITTY="$BIN" exec python3 "$KILIX_HOME/config/share.py" "$@"
 fi
 
+_kilix_register_tmux_server() {
+  python3 -B "$KILIX_HOME/config/tmux_servers.py" register "Kilix sessions" "$1" \
+    || echo "kilix: could not record the server for Tmux Manager" >&2
+}
+
 # mux: open a kilix tab that is backed by the private tmux server from the
 # start. Unlike `kilix watch`, this is real terminal multiplexing: attach/view
 # can reconnect to it later because the shell is born inside tmux.
@@ -7186,9 +7191,11 @@ if [ "${1:-}" = "mux" ]; then
   if [ "$_mux_native" = 1 ]; then
     _rundir="$KILIX_SESSION_HOME/tmux"
     if mkdir -p "$_rundir"; then chmod 700 "$_rundir" 2>/dev/null || true; fi
+    _sock="$_rundir/tmux.sock"
+    _kilix_register_tmux_server "$_sock"
     exec python3 -B "$KILIX_HOME/config/tmux_native.py" open \
       --name "$_mux_name" \
-      --socket "$_rundir/tmux.sock" \
+      --socket "$_sock" \
       --config "$KILIX_HOME/config/tmux.conf"
   fi
   if [ -z "${KILIX_IN_OVERLAY:-}" ] && [ -n "${KITTY_WINDOW_ID:-}" ] \
@@ -7267,6 +7274,8 @@ case "${1:-}" in
         # no name: stop everything — text sessions AND any pixel-plane strays
         # (Xvnc/Xvfb/ffmpeg/bridge) left by a SIGKILLed serve.
         python3 -c "import sys;sys.path.insert(0,'$KILIX_HOME/config');import stream;print('kilix: reaped',stream.kill_all(),'stream processes')" 2>/dev/null || true
+        python3 -B "$KILIX_HOME/config/tmux_servers.py" unregister "$_sock" \
+          || echo "kilix: could not remove the server registry entry" >&2
         if tmux -S "$_sock" kill-server 2>/dev/null; then
           echo "kilix: stopped tmux sessions"
         fi
@@ -7286,6 +7295,7 @@ case "${1:-}" in
         echo "  attach (read-write):  $_self attach $_name"
         echo "  view   (read-only) :  $_self view $_name"
         echo "  another device     :  ssh -t $(id -un)@$(hostname 2>/dev/null || echo HOST) $_self attach $_name"
+        _kilix_register_tmux_server "$_sock"
         exec tmux -S "$_sock" -f "$_tconf" new-session -A -s "$_session" \
           -e KILIX_STREAM=1 -e "KILIX_HOME=$KILIX_HOME" \
           -e "KITTY_CONFIG_DIRECTORY=$KITTY_CONFIG_DIRECTORY" "$_shcmd" ;;

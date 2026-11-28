@@ -16,8 +16,8 @@ TMUX_TUI_PREFIX="${TMUX_TUI_PREFIX:-$HOME/.local}"
 # therefore not independent: TMUX_CLI_REF has to be the gitlink tmux-tui itself
 # records at TMUX_TUI_REF, so they move together or not at all.
 TMUX_TUI_REPO="${TMUX_TUI_REPO:-https://github.com/itsmygithubacct/tmux-tui.git}"
-TMUX_TUI_REF="${TMUX_TUI_REF:-e442022e82f26106c6ed12b4691fdfbf0ae21a3e}"
-TMUX_CLI_REF="${TMUX_CLI_REF:-c1c9a3ff1617a5e517bd60d32222d545b58f5466}"
+TMUX_TUI_REF="${TMUX_TUI_REF:-95acc5d4cb87e0fea9231d2a58e70b006ccfacd1}"
+TMUX_CLI_REF="${TMUX_CLI_REF:-e5a7d35b3af9b409a48b491d994b73c2c0715af7}"
 
 die() { printf 'kilix tmux: %s\n' "$*" >&2; exit 1; }
 log() { printf 'kilix tmux: %s\n' "$*" >&2; }

@@ -24,8 +24,8 @@ INSTALLER = ROOT / "scripts" / "install-tmux-tui.sh"
 # gitlink, so the second value is not a free choice: it is what
 # `git ls-tree <TMUX_TUI> tmux-cli` reports, and a pair that disagrees fails
 # the installer's own gitlink check at install time on every machine.
-SELECTED_TMUX_TUI_COMMIT = "e442022e82f26106c6ed12b4691fdfbf0ae21a3e"
-SELECTED_TMUX_CLI_COMMIT = "c1c9a3ff1617a5e517bd60d32222d545b58f5466"
+SELECTED_TMUX_TUI_COMMIT = "95acc5d4cb87e0fea9231d2a58e70b006ccfacd1"
+SELECTED_TMUX_CLI_COMMIT = "e5a7d35b3af9b409a48b491d994b73c2c0715af7"
 
 
 def git(repo: Path, *args: str) -> str:

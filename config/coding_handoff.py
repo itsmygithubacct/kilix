@@ -18,6 +18,8 @@ from threading import Thread
 
 from coding_launch import PROVIDERS, identity, private_root
 from coding_resume import clean_environment, log_identity, resume_argv
+from tmux_servers import register as register_tmux_server
+from tmux_servers import unregister as unregister_tmux_server
 
 
 def read_private(path):
@@ -253,6 +255,9 @@ def prepare(window, background):
                     time.sleep(.05)
                 else:
                     raise ValueError('replacement worker did not become ready')
+                register_tmux_server(
+                    record['provider'] + ' ' + record['session_id'],
+                    record['socket'], attach=record['attach'])
             else:
                 record['state'] = 'waiting'; write(receipt, record)
             return {'receipt': str(receipt), 'processes': record['processes'],
@@ -262,6 +267,10 @@ def prepare(window, background):
             if background:
                 try:
                     tmux_call(record, 'kill-server')
+                except Exception:
+                    pass
+                try:
+                    unregister_tmux_server(record['socket'])
                 except Exception:
                     pass
             raise
@@ -304,7 +313,10 @@ def cancel(receipt):
         raise ValueError('handoff already released; see its recovery receipt')
     record['state'] = 'cancelled'; write(path, record)
     if record['mode'] == 'background':
-        tmux_call(record, 'kill-server')
+        try:
+            tmux_call(record, 'kill-server')
+        finally:
+            unregister_tmux_server(record['socket'])
 
 
 def wait(receipt):
@@ -320,7 +332,9 @@ def wait(receipt):
         time.sleep(.1)
     else:
         record.update(state='failed', error='original process exit was not verified; no replacement started')
-        write(path, record); return
+        write(path, record)
+        unregister_tmux_server(record['socket'])
+        return
     record['state'] = 'starting'; write(path, record)
     try:
         child = subprocess.Popen(record['argv'], cwd=record['cwd'], env=record['environment'])
@@ -333,7 +347,10 @@ def wait(receipt):
     print('Coding conversation ended. Recovery receipt:', path, flush=True)
     print('Exit status:', record.get('exit_code', record.get('error')), flush=True)
     # Keep the replacement terminal and failure details available for attachment.
-    subprocess.run([os.environ.get('SHELL', '/bin/sh')], env=clean_environment(os.environ))
+    try:
+        subprocess.run([os.environ.get('SHELL', '/bin/sh')], env=clean_environment(os.environ))
+    finally:
+        unregister_tmux_server(record['socket'])
 
 
 def display(receipt):
