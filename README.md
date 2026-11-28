@@ -243,7 +243,10 @@ installer as the Kilix 95 Start menu. `kilix app run ID` installs an entry on
 first use and runs it in the current terminal (`kilix app window ID` gives it an
 X window); Kilix 95, IceWM, Cap, Land and the TUI launch the same IDs. Models
 install with `kilix models install ID`, which shows the licence and records a
-receipt before downloading.
+receipt before downloading. In the model setup wizard, a notice-only group asks
+whether to install and claims no agreement. Groups with acceptance terms and
+registry models with no determined record still ask for acceptance. End of
+input counts as No.
 
 **Desktops and applications in panes.** `kilix desktop` prefers an external
 `kilix-95` checkout and falls back to the bundled `desktop/` tree; `kilix cap`,

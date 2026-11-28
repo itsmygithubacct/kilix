@@ -79,6 +79,17 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(list(self.store.root.glob('*.json')), [])
         self.installer.ensure_upstream_asset.assert_not_called()
 
+    def test_eof_declines_the_licence_question(self):
+        answer = Mock(side_effect=EOFError)
+        self.assertEqual(batch.ask('Install model?', answer), 'no')
+        answer.assert_called_once_with('Install model? [y/N] ')
+
+    def test_closed_input_creates_no_receipts_and_downloads_nothing(self):
+        names = ['encodec-24khz-stateful']
+        self.assertEqual(self.run_batch(names, [None]), (set(), set(names)))
+        self.assertEqual(list(self.store.root.glob('*.json')), [])
+        self.installer.ensure_upstream_asset.assert_not_called()
+
     def test_interrupted_batch_does_not_mint_partial_receipts(self):
         with self.assertRaises(StopIteration):
             self.run_batch(['yolox_s', 'encodec-24khz-stateful'], [])

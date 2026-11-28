@@ -124,9 +124,12 @@ does not provide are shown as unavailable; a default is not a fit guarantee.
 
 Choices are saved before downloads begin. At the end, licence texts and all
 model-specific conditions are presented in groups, with one Yes/No question
-naming the affected models. Declining a group skips its models. Kilix95 hosts
-this agreement terminal inside the desktop. Accepted models receive individual
-receipts; microphone permission remains a separate question for dictation.
+naming the affected models. A notice-only group asks whether to install and
+claims no agreement. A group with acceptance terms or a registry model with
+no determined record still asks for acceptance. End of input counts as No.
+Declining a group skips its models. Kilix 95 hosts these prompts inside the
+desktop. Accepted models receive individual receipts. Microphone permission
+remains a separate question for dictation.
 Installing a catalog asset does not enable a runtime that does not support it.
 
 System-local LLM choices require a running local Ollama backend. The wizard

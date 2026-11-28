@@ -24,7 +24,13 @@ def text_key(payload):
 
 def ask(question, input_fn):
     while True:
-        answer = input_fn(question + ' [y/N] ').strip().lower()
+        try:
+            answer = input_fn(question + ' [y/N] ')
+        except EOFError:
+            return 'no'
+        if answer is None:
+            return 'no'
+        answer = answer.strip().lower()
         if answer in ('y', 'yes'): return 'yes'
         if answer in ('', 'n', 'no'): return 'no'
         print('Please answer yes or no.')
