@@ -22,7 +22,7 @@ INSTALLER = ROOT / "scripts" / "install-kilix-zell.sh"
 KILIX = ROOT / "kilix"
 ZELL_COMMAND = ROOT / "scripts" / "zell"
 SCHEMA = "kilix.zell.runtime/v1"
-ZELL_COMMIT = "29abe5a0fec2522c82a911fa6064111c65c044d2"
+ZELL_COMMIT = "08cb53ecf1687059d76efd87a20beba4ac97a1b4"
 
 
 class ZellLazyTests(unittest.TestCase):

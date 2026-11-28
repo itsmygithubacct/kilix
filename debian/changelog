@@ -1,3 +1,9 @@
+kilix (0.2.4~rc1+zell2+pi-offline1+agents1+native1+granite1+mux1+ask1+session1+voice1+handoff1+broker2+update1+merge1+speechremove1+yamnet1+help1+shell1+zellprov1) UNRELEASED; urgency=medium
+
+  * Select the Zell builder that records its Neuronte source revision.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Sat, 28 Nov 2026 10:48:38 +0000
+
 kilix (0.2.4~rc1+zell2+pi-offline1+agents1+native1+granite1+mux1+ask1+session1+voice1+handoff1+broker2+update1+merge1+speechremove1+yamnet1+help1+shell1) UNRELEASED; urgency=medium
 
   * Find the Debian SSH helper at first login.

@@ -36,7 +36,7 @@ OFFER_SIZE="about 2 GiB of downloads and build space"
 
 # name repo commit
 PINS="
-kilix-zell        kilix-zell        29abe5a0fec2522c82a911fa6064111c65c044d2
+kilix-zell        kilix-zell        08cb53ecf1687059d76efd87a20beba4ac97a1b4
 kitty-framebuffer kitty-framebuffer 5e37dd94c6698fca35ad91c2c2f32fb1ceb3f9a3
 neuronte-sdk      neuronte-sdk      e459d80a78ee7114cbc2ddbcd1111ffb6ed52aef
 neuronte-display  neuronte-display  ebb720ecf39c79e89f6ed8c6a562ec429eb9e283
