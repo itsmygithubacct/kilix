@@ -574,6 +574,18 @@ def _verify(api, lic, spec, root: str, output) -> int:
     return 0
 
 
+def _remove(api, spec, root: str, output) -> int:
+    from model_wizard import group
+
+    if group({"id": spec.asset_id, "provider": spec.provider}) not in {"speech", "dictation"}:
+        raise SetupError("remove is available for user-installed speech and dictation models")
+    if not os.path.isdir(root):
+        raise SetupError("Content store does not exist")
+    destination = api.Installer(root).remove_asset(spec)
+    _json({"removed": spec.asset_id, "version": spec.version, "path": destination}, output)
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="kilix models", description=__doc__)
     parser.add_argument("--root", help="explicit absolute installer root; defaults to the host application root")
@@ -588,6 +600,8 @@ def _parser() -> argparse.ArgumentParser:
     install.add_argument("--timeout", type=_timeout, default=900.0,
                          help="per ordinary acquisition/build command ceiling, 1..3600 seconds (default 900)")
     install.add_argument("--from", dest="supplied", metavar="DIR", help=_FROM_HELP)
+    remove = commands.add_parser("remove", help="remove one verified user-installed speech model")
+    remove.add_argument("asset")
     ensure = commands.add_parser(
         "ensure",
         help="on first use, install one model when a terminal can answer its licence")
@@ -621,6 +635,8 @@ def main(argv=None) -> int:
             return 0
         if args.command == "verify":
             return _verify(api, lic, spec, args.root, sys.stdout)
+        if args.command == "remove":
+            return _remove(api, spec, args.root, sys.stdout)
         if args.command == "ensure":
             # ensure_installed has verified the receipt and every declared file
             # (it raises otherwise), so success prints nothing: this runs before

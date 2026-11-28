@@ -938,6 +938,21 @@ raise SystemExit(result)
 
     # ---- the real authority, end to end ---------------------------------
 
+    def test_remove_dispatches_only_speech_and_dictation_assets(self):
+        catalog = ui._verified_catalog(self.api)
+        output, errors = io.StringIO(), io.StringIO()
+        with mock.patch.object(self.api.Installer, "remove_asset", return_value="/catalog/selection") as remove, \
+                mock.patch.object(sys, "stdout", output), mock.patch.object(sys, "stderr", errors):
+            arguments = ["--root", str(self.root), "remove"]
+            asset = "vosk-model-small-en-us-0.15"
+            self.assertEqual(ui.main([*arguments, asset]), 0)
+            remove.assert_called_once_with(catalog.require_asset(asset))
+            self.assertEqual(json.loads(output.getvalue())["removed"], asset)
+
+            self.assertEqual(ui.main([*arguments, "faster-whisper-large-v3"]), 1)
+            self.assertIn("speech and dictation", json.loads(errors.getvalue())["error"])
+            self.assertEqual(remove.call_count, 1)
+
     def test_real_receipt_installer_and_manifest_verification(self):
         self.origin()
         spec = self.spec()
