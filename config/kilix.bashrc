@@ -168,12 +168,23 @@ if [[ $- == *i* ]]; then
         elif ! { [ "$_kilix_tb_kind" = file ] &&
                  [ "$(readlink -f -- "$(type -P tb)" 2>/dev/null)" = \
                    "$(readlink -f -- "$_kilix_tb_py" 2>/dev/null)" ]; }; then
-            printf 'kilix: leaving the existing tb %s in place; the tmux-cli logger is %s\n' \
-                "$_kilix_tb_kind" "$_kilix_tb_py" >&2
+            # Use the actual definition and delivered logger as the identity.
+            # Creating a directory atomically lets only one new shell print.
+            _kilix_tb_notices="${_kilix_tb_stamp%/*}/tb-notices"
+            if _kilix_tb_notice_id="$(
+                { printf '%s\0' "$_kilix_tb_py"; type tb; } | sha256sum
+            )" && (
+                umask 077
+                mkdir -p -- "$_kilix_tb_notices" &&
+                    mkdir -- "$_kilix_tb_notices/${_kilix_tb_notice_id%% *}"
+            ) 2>/dev/null; then
+                printf 'kilix: leaving the existing tb %s in place; the tmux-cli logger is %s\n' \
+                    "$_kilix_tb_kind" "$_kilix_tb_py" >&2
+            fi
         fi
     fi
     unset _kilix_tb_storage _kilix_tb_stamp _kilix_tb_ref _kilix_tb_key \
-        _kilix_tb_value _kilix_tb_py _kilix_tb_kind
+        _kilix_tb_value _kilix_tb_py _kilix_tb_kind _kilix_tb_notices _kilix_tb_notice_id
 fi
 
 # 7. Pane and tab verbs. Thin wrappers over `kilix pane` / `kilix tab`;

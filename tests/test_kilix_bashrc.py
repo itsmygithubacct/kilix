@@ -319,6 +319,13 @@ class TbAliasTests(unittest.TestCase):
         self.assertIn("mine", out.stdout)
         self.assertIn("leaving the existing tb alias", out.stderr)
         self.assertFalse(self.record.exists(), "user alias was clobbered")
+        again = self._shell("tb\n")
+        self.assertIn("mine", again.stdout)
+        self.assertNotIn("leaving the existing tb alias", again.stderr)
+        (self.home / ".bashrc").write_text("alias tb='echo changed'\n")
+        changed = self._shell("tb\n")
+        self.assertIn("changed", changed.stdout)
+        self.assertIn("leaving the existing tb alias", changed.stderr)
 
     def test_user_function_wins_with_a_visible_note(self):
         (self.home / ".bashrc").write_text("tb() { echo user-function; }\n")

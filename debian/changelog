@@ -1,3 +1,10 @@
+kilix (0.2.4~rc1+zell2+pi-offline1+agents1+native1+granite1+mux1+ask1+session1+voice1+handoff1+broker2+update1+merge1+speechremove1+yamnet1+help1+shell1) UNRELEASED; urgency=medium
+
+  * Find the Debian SSH helper at first login.
+  * Warn once per definition when a user command takes precedence over tb.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Sat, 28 Nov 2026 10:22:19 +0000
+
 kilix (0.2.4~rc1+zell2+pi-offline1+agents1+native1+granite1+mux1+ask1+session1+voice1+handoff1+broker2+update1+merge1+speechremove1+yamnet1+help1) UNRELEASED; urgency=medium
 
   * Ship the shared 0.2.4 packaging Help and select the updated Help app corpus.
