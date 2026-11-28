@@ -11,11 +11,11 @@ is saved before anything happens, so the question is never asked again.
 Yes runs the Plebian-OS helper through sudo in the same terminal, which asks
 for the account password the way any other sudo command does. The helper's
 exit status is not taken as the answer to "is SSH on?": when it does not
-succeed, the state is read back with `plebian-os-ssh-server status` and shown
+succeed, the state is read back with the helper's status command and shown
 as it is. Later changes use the same helper:
 
     sudo plebian-os-ssh-server enable | disable
-    plebian-os-ssh-server status
+    sudo plebian-os-ssh-server status
 """
 import json
 import os
@@ -28,7 +28,8 @@ import sys
 import tempfile
 
 OFFER = Path('/var/lib/plebian-os/ssh-server-offer')
-HELPER = '/usr/local/sbin/plebian-os-ssh-server'
+HELPER = '/usr/sbin/plebian-os-ssh-server'
+LEGACY_HELPER = '/usr/local/sbin/plebian-os-ssh-server'
 SUDO = '/usr/bin/sudo'
 SSHD = '/usr/sbin/sshd'
 ANSWER_NAME = 'ssh-server-offer.json'
@@ -114,17 +115,24 @@ def ask(source, output):
         print('Please answer y or n.', file=output)
 
 
+def _helper_path():
+    if os.access(HELPER, os.X_OK):
+        return HELPER
+    return LEGACY_HELPER
+
+
 def run_helper(output):
     """sudo the helper in this terminal; its output goes to the person, never
     to the chooser's captured stdout. Ctrl-C reaches sudo and the helper, not
     this process."""
-    if not os.access(HELPER, os.X_OK):
+    helper = _helper_path()
+    if not os.access(helper, os.X_OK):
         print('The SSH server helper is not installed; nothing was changed.', file=output)
         return 1
     previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
     try:
         child = subprocess.Popen(
-            [SUDO, HELPER, 'enable'], stdout=output, stderr=output,
+            [SUDO, helper, 'enable'], stdout=output, stderr=output,
             preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
         return child.wait()
     except OSError as error:
@@ -137,12 +145,12 @@ def run_helper(output):
 def show_state(output):
     """Print the state the helper reads back (no privilege needed)."""
     try:
-        subprocess.run([HELPER, 'status'], stdin=subprocess.DEVNULL, stdout=output,
+        subprocess.run([_helper_path(), 'status'], stdin=subprocess.DEVNULL, stdout=output,
                        stderr=output, timeout=60, check=False)
         return True
     except (OSError, subprocess.SubprocessError) as error:
         print(f'Could not read the SSH server state ({error}). Check it with:\n'
-              '  plebian-os-ssh-server status', file=output)
+              '  sudo plebian-os-ssh-server status', file=output)
         return False
 
 

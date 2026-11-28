@@ -220,7 +220,7 @@ class OfferOnceTests(unittest.TestCase):
 class RunHelperTests(unittest.TestCase):
     def test_the_helper_runs_through_sudo_with_the_one_word_enable(self):
         self.assertEqual(offer.SUDO, '/usr/bin/sudo')
-        self.assertEqual(offer.HELPER, '/usr/local/sbin/plebian-os-ssh-server')
+        self.assertEqual(offer.HELPER, '/usr/sbin/plebian-os-ssh-server')
         seen = []
 
         class Child:
@@ -233,7 +233,20 @@ class RunHelperTests(unittest.TestCase):
         with mock.patch.object(offer.os, 'access', lambda path, mode: True), \
                 mock.patch.object(offer.subprocess, 'Popen', popen):
             self.assertEqual(offer.run_helper(io.StringIO()), 0)
-        self.assertEqual(seen, [['/usr/bin/sudo', '/usr/local/sbin/plebian-os-ssh-server', 'enable']])
+        self.assertEqual(seen, [['/usr/bin/sudo', '/usr/sbin/plebian-os-ssh-server', 'enable']])
+
+
+    def test_the_legacy_helper_is_used_when_the_packaged_helper_is_absent(self):
+        with mock.patch.object(offer.os, 'access', side_effect=lambda path, mode: path == offer.LEGACY_HELPER), \
+                mock.patch.object(offer.subprocess, 'run') as command:
+            self.assertTrue(offer.show_state(io.StringIO()))
+        self.assertEqual(command.call_args.args[0], [offer.LEGACY_HELPER, 'status'])
+
+    def test_status_failure_prints_the_sudo_command(self):
+        output = io.StringIO()
+        with mock.patch.object(offer.subprocess, 'run', side_effect=FileNotFoundError):
+            self.assertFalse(offer.show_state(output))
+        self.assertIn('sudo plebian-os-ssh-server status', output.getvalue())
 
 
 class FirstLoginTerminalTests(unittest.TestCase):
@@ -259,7 +272,7 @@ class FirstLoginTerminalTests(unittest.TestCase):
         source = (ROOT / 'config/ssh_offer.py').read_text()
         replacements = {
             "OFFER = Path('/var/lib/plebian-os/ssh-server-offer')": f"OFFER = Path({str(self.record)!r})",
-            "HELPER = '/usr/local/sbin/plebian-os-ssh-server'": f"HELPER = {str(helper)!r}",
+            "HELPER = '/usr/sbin/plebian-os-ssh-server'": f"HELPER = {str(helper)!r}",
             "SUDO = '/usr/bin/sudo'": "SUDO = '/usr/bin/env'",
             "SSHD = '/usr/sbin/sshd'": f"SSHD = {str(self.root / 'no-sshd')!r}",
             "info.st_uid != 0": "info.st_uid != os.geteuid()",
