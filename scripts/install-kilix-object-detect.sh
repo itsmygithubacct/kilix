@@ -17,7 +17,7 @@ KILIX_LOOK_ALLOW_MUTABLE_REF="${KILIX_LOOK_ALLOW_MUTABLE_REF:-0}"
 # resolves it — a first-use download and an existing checkout alike — so a moved
 # pin reaches machines that already have the component. Set
 # KILIX_LOOK_KEEP_EXISTING_CHECKOUT=1 to work from a checkout as it is.
-KILIX_LOOK_DEFAULT_REF=ba5385890bbc5612adee3c42375cba106c97b78e
+KILIX_LOOK_DEFAULT_REF=aea80723ff7cf667de567d833c306500d78ba735
 
 die() { printf 'kilix look: %s\n' "$*" >&2; exit 1; }
 log() { printf 'kilix look: %s\n' "$*" >&2; }
