@@ -463,6 +463,8 @@ def _install(api, lic, spec, args, source, output, errors) -> int:
         supplied = _supplied_directory(supplied)
     if not source.isatty() or not output.isatty() or not hasattr(output, "buffer"):
         raise SetupError("install requires an interactive terminal; consent must be answered at the terminal")
+    provenance_supported = supplied is not None and callable(
+        inspect.getattr_static(api.Installer, "supplied_provenance_path", None))
     with ExitStack() as stack:
         store = lic.ReceiptStore.shared()
         records = lic.load_determined_records()
@@ -493,6 +495,9 @@ def _install(api, lic, spec, args, source, output, errors) -> int:
                          "manifest before anything is installed.\n"
                          f"The receipt records {recorded}, exactly as for "
                          "a download. It does not record that you supplied the files.\n")
+            if provenance_supported:
+                output.write("A separate local record names the last supplied directory "
+                             "actually read for this exact model.\n")
         if not _answer("Install this exact model in the shown root? [y/N] ", "y", source, output):
             return 1
         typed = None
@@ -505,6 +510,7 @@ def _install(api, lic, spec, args, source, output, errors) -> int:
         # Nothing has been written yet: the installer root is not created and
         # no receipt exists until every required choice above has succeeded.
         installer = api.Installer(args.root, command_timeout=args.timeout)
+        provenance_path = installer.supplied_provenance_path(spec) if provenance_supported else None
         if supplied is not None:
             installer = _SupplyOnlyInstaller(installer, supplied)
         else:
@@ -531,10 +537,12 @@ def _install(api, lic, spec, args, source, output, errors) -> int:
                 typed_text=typed, screen=None, report=report, **extra)
         if paths is None:
             return 1
-        _json({"installed": spec.asset_id, "version": spec.version, "root": args.root,
-               "paths": list(paths),
-               "note": "Installation is not provider readiness or measured profile qualification."},
-              output)
+        result = {"installed": spec.asset_id, "version": spec.version, "root": args.root,
+                  "paths": list(paths),
+                  "note": "Installation is not provider readiness or measured profile qualification."}
+        if provenance_path is not None and os.path.isfile(provenance_path):
+            result["supplied_provenance_record"] = provenance_path
+        _json(result, output)
         return 0
 
 

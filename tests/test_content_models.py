@@ -871,6 +871,10 @@ raise SystemExit(result)
                                      "interactive-tty")
                     self.assertEqual((root / "apps/assets/test.model/data.bin").read_bytes(),
                                      (held / "data.bin").read_bytes())
+                    record, = (root / "apps/assets").glob(".supplied-provenance-*.json")
+                    self.assertEqual(json.loads(record.read_text())["supplied_directory"], str(held))
+                    self.assertIn(b'"supplied_provenance_record":', output)
+                    self.assertIn(str(record).encode(), output)
                 else:
                     self.assertEqual(receipts, [])
                     self.assertFalse((root / "apps" / "assets").exists())
