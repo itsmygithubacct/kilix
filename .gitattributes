@@ -1,0 +1,2 @@
+# Retain the upstream indentation in the pinned Node license.
+/config/node-v22.23.5.LICENSE whitespace=-space-before-tab
