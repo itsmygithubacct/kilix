@@ -69,6 +69,20 @@ class CessationTests(unittest.TestCase):
                 h.wait(root/'receipt.json')
             launch.assert_not_called();self.assertEqual(h.read_private(root/'receipt.json')['state'],'failed')
 
+    def test_waiter_unregisters_only_background_tmux_servers(self):
+        # Only background handoffs own a registered tmux server; a close-mode
+        # record has no socket and must not touch the registry.
+        for mode,expected in (('close',[]),('background',[['/fixture/tmux.sock']])):
+            with self.subTest(mode=mode),tempfile.TemporaryDirectory() as d:
+                root=Path(d);r=self.record(root);r['mode']=mode
+                if mode=='background':r['socket']='/fixture/tmux.sock'
+                h.write(root/'receipt.json',r)
+                with patch.object(h.time,'monotonic',side_effect=[0,1,121]),patch.object(h.time,'sleep'),\
+                        patch.object(h,'unregister_tmux_server') as unregister:
+                    h.wait(root/'receipt.json')
+                self.assertEqual([list(c.args) for c in unregister.call_args_list],expected)
+                self.assertEqual(h.read_private(root/'receipt.json')['state'],'failed')
+
     def test_status_must_bind_actual_coding_writer_domain(self):
         env={'KITTY_PTY_BROKER_EXECUTABLE':'/fixture/broker','KITTY_PTY_BROKER_RUNTIME':'/fixture/runtime'}
         status=dict(id='owned',started_millis=123,child_pid=os.getpid(),broker_pid=os.getppid())

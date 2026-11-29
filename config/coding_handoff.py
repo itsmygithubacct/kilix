@@ -333,7 +333,8 @@ def wait(receipt):
     else:
         record.update(state='failed', error='original process exit was not verified; no replacement started')
         write(path, record)
-        unregister_tmux_server(record['socket'])
+        if record['mode'] == 'background':
+            unregister_tmux_server(record['socket'])
         return
     record['state'] = 'starting'; write(path, record)
     try:
@@ -350,7 +351,8 @@ def wait(receipt):
     try:
         subprocess.run([os.environ.get('SHELL', '/bin/sh')], env=clean_environment(os.environ))
     finally:
-        unregister_tmux_server(record['socket'])
+        if record['mode'] == 'background':
+            unregister_tmux_server(record['socket'])
 
 
 def display(receipt):

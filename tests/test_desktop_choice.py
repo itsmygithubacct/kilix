@@ -122,6 +122,7 @@ class DesktopChoiceTests(unittest.TestCase):
         self.addCleanup(lambda: child.poll() is None and child.kill())
         output = b''
         sent = False
+        declined = False
         deadline = time.monotonic() + 15
         try:
             while time.monotonic() < deadline:
@@ -134,6 +135,13 @@ class DesktopChoiceTests(unittest.TestCase):
                     if b'Choose a number:' in output and not sent:
                         os.write(master, b'4\n')
                         sent = True
+                    # A Plebian-OS image without an SSH server follows the
+                    # choice with its one-time SSH question; decline it so the
+                    # session start completes wherever the suite runs.
+                    if (sent and not declined
+                            and b'Turn on the SSH server now?' in output):
+                        os.write(master, b'n\n')
+                        declined = True
                 if child.poll() is not None:
                     break
         finally:
