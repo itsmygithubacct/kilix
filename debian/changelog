@@ -1,3 +1,9 @@
+kilix (0.2.4~rc2+nvr1) UNRELEASED; urgency=medium
+
+  * Select the Camera Recorder with Frigate parity, the YAMNet provider and the optional Coral installer.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Sun, 29 Nov 2026 02:33:14 -0800
+
 kilix (0.2.4~rc1+zell2+pi-offline1+agents1+native1+granite1+mux1+ask1+session1+voice1+handoff1+broker2+update1+merge1+speechremove1+yamnet1+help1+shell1+zellprov1+provenance1+licence1+chrome1+tmuxgraphics1+tmuxservers1+a2fix1) UNRELEASED; urgency=medium
 
   * Unregister a tmux server only for background coding handoffs.
