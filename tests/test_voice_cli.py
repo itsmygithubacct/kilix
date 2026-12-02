@@ -726,7 +726,15 @@ class VoiceCliTests(unittest.TestCase):
                         handshakes.append(json.loads(first))
                         client.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 256 * 1024)
                         client.send(b'{"ok":true,"id":"","ready":true}\n')
-                        first = client.recv(256 * 1024)
+                        # As the daemon does: read the announced size, since
+                        # FreeBSD keeps no record boundaries and one recv can
+                        # return part of it.
+                        first = b""
+                        while len(first) < handshakes[-1]["bytes"]:
+                            part = client.recv(256 * 1024)
+                            if not part:
+                                break
+                            first += part
                     packets.append(first)
                     if reply:
                         client.send(json.dumps({
