@@ -15,6 +15,7 @@ import pty
 import re
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import termios
@@ -1256,6 +1257,13 @@ class ToggleDictationTests(unittest.TestCase):
         select(next(label.split(":")[0] for label in labels if "whisper-medium-en" in label))
         self.assertEqual(tab.new_window.call_args.kwargs["cmd"][-3:],
                          ["kilix", "whisper-medium-en", "faster-whisper-medium-en"])
+        # Run the overlay's real command line. The script lives inside the
+        # kitty package, whose types.py must not shadow the standard library.
+        cmd = tab.new_window.call_args.kwargs["cmd"]
+        self.assertEqual(cmd[:2], ["/usr/bin/python3", "-I"])
+        ran = subprocess.run([sys.executable, *cmd[1:3], "/bin/false", "whistle", "whistle"],
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        self.assertEqual((ran.returncode, ran.stderr), (1, ""))
         finish, = overlay.actions_on_removal
         closed = types.SimpleNamespace(child_died=True, child_exit_code=1)
         finish(closed)
