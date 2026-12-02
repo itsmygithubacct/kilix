@@ -2523,12 +2523,20 @@ SPAWN = os.environ.get("KILIX_VOICE_SPAWN") == "1"
 REPLY_TIMEOUT = 5.0
 SPAWN_TIMEOUT = 8.0
 MAX_REQUEST_BYTES = 192 * 1024
+# kilix-voice protocol 1.3: a request over one unaided local record (64 KiB,
+# FreeBSD's SOCK_SEQPACKET receive space) is announced with a `ready` record so
+# the daemon can make room on this connection before it is sent.
+UNAIDED_RECORD_BYTES = 64 * 1024
 # A recognizer should never emit these, but stdout here is usually a live pane,
 # so a transcript is injected text like any other. Newlines survive because the
 # shell this prints into is not reading a command line; everything that could
 # move the cursor or introduce an escape sequence does not, including the 8-bit
 # CSI and OSC introducers in the C1 range.
 CONTROL_CHARACTERS = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]")
+
+
+class OlderDaemon(RuntimeError):
+    """The daemon predates `ready`; it hung up and reads large requests unannounced."""
 
 
 class AmbiguousRequest(RuntimeError):
@@ -2600,12 +2608,38 @@ def connect(signals=None):
             time.sleep(0.2)
 
 
-def request(client, message, signals=None):
+def announce(client, size):
+    """Ask the daemon for room for a `size`-byte request (protocol 1.3).
+
+    Nothing has been requested yet, so every failure here is a refusal, never
+    ambiguous. OlderDaemon when it does not know `ready`.
+    """
+    ready = (json.dumps({"op": "ready", "id": "", "v": "1.3", "bytes": size},
+                        separators=(",", ":")) + "\n").encode("utf-8")
+    try:
+        client.send(ready)
+        raw = client.recv(65536)
+        reply = json.loads(raw.decode("utf-8", "replace")) if raw else None
+    except (OSError, ValueError) as error:
+        raise RefusedRequest(
+            "the voice daemon did not answer the ready handshake: %s" % error
+        ) from error
+    if isinstance(reply, dict) and reply.get("ok") is True and reply.get("ready") is True:
+        return
+    if isinstance(reply, dict) and reply.get("code") == "unsupported":
+        raise OlderDaemon()
+    raise RefusedRequest(
+        "the voice daemon refused the ready handshake: %s"
+        % ((reply or {}).get("error") if isinstance(reply, dict) else "no reply"))
+
+
+def request(client, message, signals=None, announced=True):
     """Send one request and read its reply.
 
     With `signals`, an abort, or a Ctrl-C once a finish was asked for, ends
     the wait: a dictation cancel must not sit out a wedged daemon's reply
-    timeout.
+    timeout. `announced=False` sends a large request without `ready`, for a
+    daemon that predates it.
     """
     payload = (json.dumps(
         message, ensure_ascii=False, separators=(",", ":")) + "\n"
@@ -2615,6 +2649,8 @@ def request(client, message, signals=None):
             "the voice request is too large for one local control packet "
             "(%d bytes; limit %d). Read a smaller extent or shorter text."
             % (len(payload), MAX_REQUEST_BYTES))
+    if announced and len(payload) > UNAIDED_RECORD_BYTES:
+        announce(client, len(payload))
     try:
         # One request is one record. sendall() would split a short write into
         # a second record; FreeBSD writes short instead of failing when the
@@ -2722,7 +2758,12 @@ def one_request(message, ambiguous_stop=None):
     try:
         client = connect()
         try:
-            return request(client, message)
+            try:
+                return request(client, message)
+            except OlderDaemon:
+                client.close()
+                client = connect()
+                return request(client, message, announced=False)
         except AmbiguousRequest as error:
             if ambiguous_stop is not None:
                 best_effort_stop(ambiguous_stop)

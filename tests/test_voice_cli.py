@@ -673,11 +673,20 @@ class VoiceCliTests(unittest.TestCase):
             server.bind(str(control_path))
             server.listen(1)
             packets = []
+            handshakes = []
 
             def serve():
                 client, _address = server.accept()
                 with client:
-                    packets.append(client.recv(256 * 1024))
+                    first = client.recv(256 * 1024)
+                    if first.startswith(b'{"op":"ready"'):
+                        # kilix-voice 1.3: make room on this connection, as
+                        # the daemon does, before the announced request.
+                        handshakes.append(json.loads(first))
+                        client.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 256 * 1024)
+                        client.send(b'{"ok":true,"id":"","ready":true}\n')
+                        first = client.recv(256 * 1024)
+                    packets.append(first)
                     if reply:
                         client.send(json.dumps({
                             "ok": True, "id": "", "chunks": 1,
@@ -693,18 +702,59 @@ class VoiceCliTests(unittest.TestCase):
             worker.join(timeout=2)
             self.assertFalse(worker.is_alive())
             control_path.unlink(missing_ok=True)
-            return result, packets
+            return result, packets, handshakes
 
         text = "😀" * 32768
-        spoken, packets = exchange(text, reply=True)
-        self.assertEqual(spoken.returncode, 0)
+        spoken, packets, handshakes = exchange(text, reply=True)
+        self.assertEqual(spoken.returncode, 0, spoken.stderr)
         self.assertLessEqual(len(packets[0]), 192 * 1024)
         self.assertEqual(json.loads(packets[0])["text"], text)
+        self.assertEqual(handshakes, [{"op": "ready", "id": "", "v": "1.3",
+                                       "bytes": len(packets[0])}])
 
-        refused, packets = exchange("😀" * 50000, reply=False)
+        _short, packets, handshakes = exchange("short", reply=True)
+        self.assertEqual(handshakes, [])
+        self.assertEqual(json.loads(packets[0])["text"], "short")
+
+        refused, packets, _handshakes = exchange("😀" * 50000, reply=False)
         self.assertNotEqual(refused.returncode, 0)
         self.assertEqual(packets, [b""])
         self.assertIn("too large for one local control packet", refused.stderr)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         "a daemon older than voice protocol 1.3 only ran on Linux")
+    def test_speak_falls_back_to_one_record_for_a_daemon_without_ready(self):
+        self.install_fake_daemon()
+        voice_session = Path(self.environment["KILIX_SESSION_HOME"]) / "voice"
+        voice_session.mkdir(parents=True, mode=0o700)
+        control_path = voice_session / "control.sock"
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        server.bind(str(control_path))
+        server.listen(2)
+        records = []
+
+        def serve():
+            for _ in range(2):
+                client, _address = server.accept()
+                with client:
+                    record = json.loads(client.recv(256 * 1024))
+                    records.append(record)
+                    if record["op"] == "ready":
+                        client.send(b'{"ok":false,"error":"unknown op","code":"unsupported"}\n')
+                    else:
+                        client.send(b'{"ok":true,"id":"","chunks":1}\n')
+
+        worker = threading.Thread(target=serve, daemon=True)
+        worker.start()
+        text = "😀" * 32768
+        try:
+            result = self.run_kilix("speak", "-", input_text=text, check=False)
+        finally:
+            server.close()
+        worker.join(timeout=2)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([record["op"] for record in records], ["ready", "speak"])
+        self.assertEqual(records[1]["text"], text)
 
     def test_ambiguous_initial_turns_are_compensated_before_cli_exit(self):
         self.install_fake_daemon()
