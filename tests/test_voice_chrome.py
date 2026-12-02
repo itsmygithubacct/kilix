@@ -410,14 +410,12 @@ class VoiceSegmentTests(unittest.TestCase):
         self.assertEqual(options["overlay_for"], 41)
         self.assertTrue(options["hold"])
 
-    def test_dictation_dispatch_confirms_lazy_install_before_listening(self):
+    def test_dictation_dispatch_offers_choice_before_listening(self):
         block = _dictation_toggle_source()
         offer = block.index("dictation_install_offer()")
         begin = block.index("begin_dictation(target.id)")
         self.assertLess(offer, begin)
-        self.assertIn("boss.confirm(", block)
-        self.assertIn("launch_model_install", block)
-        self.assertIn("title='Install speech model?'", block)
+        self.assertIn("choose_dictation_model(target, offer)", block)
 
     def test_one_toggle_does_not_hide_the_other_widget(self):
         with self.settings(KILIX_CHROME_SPEAK="0", KILIX_CHROME_DICTATE="1"):
@@ -1237,12 +1235,53 @@ class ToggleDictationTests(unittest.TestCase):
         self.voice.begin_dictation.assert_not_called()
 
     def test_a_missing_model_is_offered_not_started(self):
-        offer = types.SimpleNamespace(message="install?", argv=("kilix",), model="m")
+        offer = types.SimpleNamespace(argv=("kilix",), model="small-en-us")
+        tab = mock.Mock()
+        overlay = types.SimpleNamespace(actions_on_removal=[])
+        tab.new_window.return_value = overlay
+        self.pane.destroyed = False
+        self.pane.tabref = lambda: tab
+        self.boss.active_window = self.pane
         with mock.patch.object(self.voice, "dictation_install_offer", return_value=offer):
             self.voice.toggle_dictation(self.pane)
-        self.assertEqual(self.boss.confirm.call_args.args[:5],
-                         ("install?", self.voice.launch_model_install, 7, ("kilix",), "m"))
-        self.voice.begin_dictation.assert_not_called()
+        _, select, *labels = self.boss.choose.call_args.args
+        self.assertEqual(len(labels), len(self.voice.STT_MODELS))
+        for model in self.voice.STT_MODELS:
+            self.assertTrue(any(f". {model} ·" in label for label in labels))
+        default = self.boss.choose.call_args.kwargs["default"]
+        self.assertTrue(any(label.startswith(default + ":") and
+                            "small-en-us" in label and "(default)" in label for label in labels))
+        select("")
+        tab.new_window.assert_not_called()
+        select(next(label.split(":")[0] for label in labels if "whisper-medium-en" in label))
+        self.assertEqual(tab.new_window.call_args.kwargs["cmd"][-3:],
+                         ["kilix", "whisper-medium-en", "faster-whisper-medium-en"])
+        finish, = overlay.actions_on_removal
+        closed = types.SimpleNamespace(child_died=True, child_exit_code=1)
+        finish(closed)
+        closed.child_exit_code = 0
+        with mock.patch.object(self.voice, "stt_engine", return_value="whisper"), \
+                mock.patch.object(self.voice, "stt_model", return_value="whisper-medium-en"):
+            self.boss.active_window = None
+            finish(closed)
+            self.voice.begin_dictation.assert_not_called()
+            self.boss.active_window = self.pane
+            finish(closed)
+        self.voice.begin_dictation.assert_called_once_with(7)
+
+    def test_setup_requires_installer_success_and_explicit_consent(self):
+        setup = importlib.import_module(self.voice.__package__ + ".kilix_dictation_setup")
+        for install, answer, expected in ((1, "y", 1), (0, "", 1), (0, "no", 1), (0, "yes", 0)):
+            with self.subTest(install=install, answer=answer), \
+                    mock.patch.object(setup.subprocess, "call", side_effect=[install, 0]) as run, \
+                    mock.patch("builtins.input", return_value=answer) as prompt:
+                self.assertEqual(setup.setup("kilix", "whistle", "whistle"), expected)
+                calls = [mock.call(["kilix", "models", "install", "whistle"])]
+                if expected == 0:
+                    calls.append(mock.call(["kilix", "stt", "--install", "whistle",
+                                            "--default", "whistle", "--grant-consent"]))
+                self.assertEqual(run.call_args_list, calls)
+                self.assertEqual(prompt.call_count, int(install == 0))
 
     def test_a_start_failure_is_shown(self):
         with mock.patch.object(self.voice, "begin_dictation", return_value="no mic"):
