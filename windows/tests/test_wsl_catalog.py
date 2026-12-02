@@ -220,7 +220,18 @@ class CatalogTests(unittest.TestCase):
             if not spec['runtime']:
                 self.assertTrue(spec['unsupported'])
             self.assertTrue(spec['repository'].startswith('https://github.com/itsmygithubacct/'))
-        self.assertEqual(len(catalog_store.entries('games')), 15)
+        host = SOURCE.parents[1] / 'third_party/kilix-content/src/kilix_content/catalog/plebian.json'
+        pins = json.loads((SOURCE / 'source-revisions.json').read_text())
+        for game in json.loads(host.read_text(encoding='utf-8'))['content']:
+            if game['kind'] != 'game' or game['source']['type'] != 'git':
+                continue
+            with self.subTest(game=game['id']):
+                spec = catalog_store.find(game['id'], 'games')
+                prefix = catalog_store.prefix(spec)
+                self.assertEqual(spec['repository'], game['source']['repository'])
+                self.assertEqual(pins[prefix], game['source']['ref'])
+                self.assertEqual((Path(spec['source']) / spec['executable']).relative_to(prefix).as_posix(),
+                                 game['binary'])
 
     def test_chooser_dispatches_selected_entry_and_stops(self):
         with patch.object(catalog_chooser, 'entries', return_value=[self.spec]), \

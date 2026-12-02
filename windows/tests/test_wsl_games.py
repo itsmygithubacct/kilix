@@ -41,7 +41,7 @@ class GamesTests(unittest.TestCase):
             binary.chmod(0o755)
 
     def test_all_catalog_names_and_aliases_resolve_without_prefix_guessing(self):
-        self.assertEqual(len(games.installed_games(self.root)), 15)
+        self.assertEqual(games.installed_games(self.root), sorted(g['name'] for g in self.catalog))
         names = set()
         for game in self.catalog:
             for name in [game['name'], *game['aliases']]:
@@ -58,7 +58,7 @@ class GamesTests(unittest.TestCase):
             self.assertFalse(games.game_ready('chess'))
             self.assertFalse(games.game_ready('joustix'))
             self.assertTrue(games.game_ready('solitaire'))
-            self.assertEqual(len(games.installed_games()), 13)
+            self.assertEqual(len(games.installed_games()), len(self.catalog) - 2)
 
     def test_existing_pong_generation_still_works(self):
         (self.root / 'game-catalog.json').unlink()

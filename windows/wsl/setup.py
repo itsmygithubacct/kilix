@@ -55,14 +55,14 @@ def build_games(generation, python, names=None):
     for game in catalog:
         source = generation / game['source']
         print('Building ' + game['name'], flush=True)
-        subprocess.run(['make', '-C', str(source), '-j2', 'all', 'PYTHON=' + python],
+        subprocess.run(['make', '-C', str(source), '-j2', game.get('make_target', 'all'), 'PYTHON=' + python],
                        env=env, check=True)
         binary = source / game['executable']
         if not binary.is_file() or not os.access(binary, os.X_OK):
             raise ValueError('Game build did not produce ' + game['name'])
     write_game_launchers(generation, python, catalog)
     for game in catalog:
-        subprocess.run([str(bindir / game['name']), '--version'], env=env, stdout=subprocess.DEVNULL,
+        subprocess.run([str(bindir / game['name']), *game.get('probe', ['--version'])], env=env, stdout=subprocess.DEVNULL,
                        timeout=30, check=True)
     (generation / 'game-catalog.json').write_text(json.dumps(catalog, indent=2) + '\n')
 

@@ -54,7 +54,7 @@ requests use --json --request-json - and the kilix.desktop/v1 schema documented
 in windows/README.md. Failures return a JSON error and nonzero exit status.
 
 Needle and the public game catalog need a per-user Linux installation. On Ubuntu:
-  sudo apt-get install build-essential zlib1g-dev pulseaudio-utils
+  sudo apt-get install build-essential pkg-config libcairo2-dev zlib1g-dev pulseaudio-utils
 pulseaudio-utils provides the audio client for WSLg sound. Graphics use inline
 transfers because Windows cannot access Linux shared-memory buffers.
 Use a trusted Linux uv executable to provide Python 3.12.14. Nothing is installed
@@ -74,6 +74,8 @@ Alternatively, create the bundle from initialized source checkouts on Linux:
     --plant-grower /path/to/pleb-plant-grower \
     --output companion.tar.gz
 
+Place the other standalone game checkouts alongside kilix-games, or pass
+--games-root with the directory that contains them.
 The exporter uses source-revisions.json, including each nested dependency pin;
 uncommitted changes are excluded. It prints the SHA256. Transfer the bundle and
 uv to the target machine, then run in the intended WSL distribution/user:
@@ -94,11 +96,9 @@ installation active. Existing generations remain available. Models are retained
 across source-only upgrades; conflicting imported model data is rejected. Model
 license receipts use the standard ~/.local/gpu_terminal/license-receipts store.
 
-All fifteen games in game-catalog.json are installed: Solitaire, Lander,
-Joustix, Brokeout, Bashed Earth, Lights, Jpak, Pong, Chess Bash, Rancher,
-Fishtank, Tic-tac-toe, Super Kilix, Plant Grower, and Kilix Land. The twelve
-small games come from kilix-games; the other three retain their own pinned
-repositories and SDK dependencies. Sources, assets and license notices remain
+Setup builds every edition in game-catalog.json, including the graphical and
+text editions of Solitaire and Tic-Tac-Toe. Standalone games retain their own
+pinned repositories and SDK dependencies. Sources, assets and license notices remain
 in each generation. Launchers use the game's source directory so assets resolve
 from any calling directory; relative file arguments are relative to that game.
 User saves remain in the game's normal Linux user directories.
@@ -385,7 +385,7 @@ application outside the terminal. windows-voice uses the installed SAPI voice.
 These handlers do not install a replacement browser, reader or player. Example:
   kilix apps launch windows-browser https://example.com
   kilix apps launch windows-voice "Hello from Windows"
-The fifteen games and Linux app builds remain explicitly WSL-only; native
+The catalog games and Linux app builds remain explicitly WSL-only; native
 commands do not relabel or implicitly start a WSL executable. The Tk chooser
 requires Tk in the native interpreter, as on WSL.
 

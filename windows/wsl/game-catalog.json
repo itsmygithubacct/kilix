@@ -11,7 +11,7 @@
       "wsl"
     ],
     "recipe": "game",
-    "title": "solitaire-tui",
+    "title": "Solitaire TUI",
     "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
     "repository": "https://github.com/itsmygithubacct/kilix-games",
     "build_commands": [
@@ -22,7 +22,8 @@
       "build-essential",
       "zlib1g-dev",
       "pulseaudio-utils"
-    ]
+    ],
+    "description": "Play draw-one or draw-three Klondike in a curses terminal with mouse play, hints, undo and a neural player."
   },
   {
     "name": "kilix-lander",
@@ -37,7 +38,7 @@
       "wsl"
     ],
     "recipe": "game",
-    "title": "kilix-lander",
+    "title": "Kilix Lander",
     "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
     "repository": "https://github.com/itsmygithubacct/kilix-games",
     "build_commands": [
@@ -48,7 +49,8 @@
       "build-essential",
       "zlib1g-dev",
       "pulseaudio-utils"
-    ]
+    ],
+    "description": "Budget fuel and thrust across six landing sites to deliver freight and lift rescue crews back to orbit."
   },
   {
     "name": "joustix",
@@ -62,7 +64,7 @@
       "wsl"
     ],
     "recipe": "game",
-    "title": "joustix",
+    "title": "Joustix",
     "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
     "repository": "https://github.com/itsmygithubacct/kilix-games",
     "build_commands": [
@@ -73,7 +75,8 @@
       "build-essential",
       "zlib1g-dev",
       "pulseaudio-utils"
-    ]
+    ],
+    "description": "Ride a sailwing moth through twelve stops on the Basalt Circuit in solo, co-op or versus aerial jousts."
   },
   {
     "name": "kilix-brokeout",
@@ -89,7 +92,7 @@
       "wsl"
     ],
     "recipe": "game",
-    "title": "kilix-brokeout",
+    "title": "Kilix Brokeout",
     "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
     "repository": "https://github.com/itsmygithubacct/kilix-games",
     "build_commands": [
@@ -100,7 +103,8 @@
       "build-essential",
       "zlib1g-dev",
       "pulseaudio-utils"
-    ]
+    ],
+    "description": "Break bricks and catch power-ups across 24 campaign levels, endless waves or a timed rush."
   },
   {
     "name": "bashed-earth",
@@ -114,7 +118,7 @@
       "wsl"
     ],
     "recipe": "game",
-    "title": "bashed-earth",
+    "title": "Bashed Earth",
     "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
     "repository": "https://github.com/itsmygithubacct/kilix-games",
     "build_commands": [
@@ -125,7 +129,8 @@
       "build-essential",
       "zlib1g-dev",
       "pulseaudio-utils"
-    ]
+    ],
+    "description": "Trade artillery fire across six worlds where shells carve craters, rain fills lakes and lava hardens into glass."
   },
   {
     "name": "kilix-lights",
@@ -139,7 +144,7 @@
       "wsl"
     ],
     "recipe": "game",
-    "title": "kilix-lights",
+    "title": "Kilix Lights",
     "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
     "repository": "https://github.com/itsmygithubacct/kilix-games",
     "build_commands": [
@@ -150,7 +155,8 @@
       "build-essential",
       "zlib1g-dev",
       "pulseaudio-utils"
-    ]
+    ],
+    "description": "Switch off every light in 50 campaign puzzles across five differently wired rooms, or try daily and timed challenges."
   },
   {
     "name": "kilix-jpak",
@@ -164,7 +170,7 @@
       "wsl"
     ],
     "recipe": "game",
-    "title": "kilix-jpak",
+    "title": "Kilix JPAK: Deep Salvage",
     "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
     "repository": "https://github.com/itsmygithubacct/kilix-games",
     "build_commands": [
@@ -175,7 +181,8 @@
       "build-essential",
       "zlib1g-dev",
       "pulseaudio-utils"
-    ]
+    ],
+    "description": "Jetpack through four derelict station worlds, recover relics to open secret vaults and face each world's guardian."
   },
   {
     "name": "kilix-pong",
@@ -189,7 +196,7 @@
       "wsl"
     ],
     "recipe": "game",
-    "title": "kilix-pong",
+    "title": "Kilix Pong",
     "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
     "repository": "https://github.com/itsmygithubacct/kilix-games",
     "build_commands": [
@@ -200,7 +207,8 @@
       "build-essential",
       "zlib1g-dev",
       "pulseaudio-utils"
-    ]
+    ],
+    "description": "Put spin on a rising-speed rally against a friend, a CPU, a trained neural paddle or a local decision model."
   },
   {
     "name": "chess-bash",
@@ -214,7 +222,7 @@
       "wsl"
     ],
     "recipe": "game",
-    "title": "chess-bash",
+    "title": "Chess Bash",
     "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
     "repository": "https://github.com/itsmygithubacct/kilix-games",
     "build_commands": [
@@ -225,7 +233,8 @@
       "build-essential",
       "zlib1g-dev",
       "pulseaudio-utils"
-    ]
+    ],
+    "description": "Command an isometric chess army in animated duels, challenge six campaign generals or solve mating puzzles."
   },
   {
     "name": "kilix-rancher",
@@ -239,7 +248,7 @@
       "wsl"
     ],
     "recipe": "game",
-    "title": "kilix-rancher",
+    "title": "Kilix Rancher",
     "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
     "repository": "https://github.com/itsmygithubacct/kilix-games",
     "build_commands": [
@@ -250,7 +259,8 @@
       "build-essential",
       "zlib1g-dev",
       "pulseaudio-utils"
-    ]
+    ],
+    "description": "Raise a fire-kitten, train it in skill drills and battle through six festival leagues before its kit inherits the ranch."
   },
   {
     "name": "kilix-fishtank",
@@ -264,7 +274,7 @@
       "wsl"
     ],
     "recipe": "game",
-    "title": "kilix-fishtank",
+    "title": "Kilix Fishtank",
     "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
     "repository": "https://github.com/itsmygithubacct/kilix-games",
     "build_commands": [
@@ -275,7 +285,8 @@
       "build-essential",
       "zlib1g-dev",
       "pulseaudio-utils"
-    ]
+    ],
+    "description": "Feed eight reef species on timed dives, then decorate your home aquarium and fish from a boat."
   },
   {
     "name": "tictactoe-tui",
@@ -290,7 +301,7 @@
       "wsl"
     ],
     "recipe": "game",
-    "title": "Tic-tac-toe",
+    "title": "Tic-Tac-Toe",
     "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
     "repository": "https://github.com/itsmygithubacct/kilix-games",
     "build_commands": [
@@ -301,7 +312,8 @@
       "build-essential",
       "zlib1g-dev",
       "pulseaudio-utils"
-    ]
+    ],
+    "description": "Play classic tic-tac-toe on an ANSI board with mouse controls and a trained neural opponent."
   },
   {
     "name": "super-kilix",
@@ -315,7 +327,7 @@
       "wsl"
     ],
     "recipe": "game",
-    "title": "super-kilix",
+    "title": "Super Kilix \u00b7 The Driftway",
     "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
     "repository": "https://github.com/itsmygithubacct/super-kilix",
     "build_commands": [
@@ -326,7 +338,8 @@
       "build-essential",
       "zlib1g-dev",
       "pulseaudio-utils"
-    ]
+    ],
+    "description": "Run, air-brake, and collect flight pins across 32 platforming vaults in the Driftway\u2019s eight machine districts."
   },
   {
     "name": "pleb-plant-grower",
@@ -365,7 +378,7 @@
       "wsl"
     ],
     "recipe": "game",
-    "title": "kilix-land",
+    "title": "Kilix Land",
     "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
     "repository": "https://github.com/itsmygithubacct/kilix-land",
     "build_commands": [
@@ -376,6 +389,221 @@
       "build-essential",
       "zlib1g-dev",
       "pulseaudio-utils"
+    ],
+    "description": "Meet heroes from four Kilix games, take on their range trials, and tend a persistent conservatory plant."
+  },
+  {
+    "name": "pleb-tower",
+    "source": "pleb-tower",
+    "executable": "pleb-tower",
+    "aliases": [],
+    "category": "game",
+    "runtime": [
+      "wsl"
+    ],
+    "recipe": "game",
+    "title": "Pleb Tower",
+    "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
+    "repository": "https://github.com/itsmygithubacct/pleb-tower",
+    "build_commands": [
+      "make",
+      "cc",
+      "python3"
+    ],
+    "packages": [
+      "build-essential",
+      "zlib1g-dev",
+      "pulseaudio-utils",
+      "python3"
+    ],
+    "description": "Build roadside defenses across four districts, then switch sides and defend the same roads in reverse.",
+    "probe": [
+      "--selftest"
     ]
+  },
+  {
+    "name": "kilix-minesweeper",
+    "source": "games/kilix-minesweeper",
+    "executable": "kilix-minesweeper",
+    "aliases": [],
+    "category": "game",
+    "runtime": [
+      "wsl"
+    ],
+    "recipe": "game",
+    "title": "Kilix Minesweeper",
+    "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
+    "repository": "https://github.com/itsmygithubacct/kilix-games",
+    "build_commands": [
+      "make",
+      "cc",
+      "python3",
+      "pkg-config"
+    ],
+    "packages": [
+      "build-essential",
+      "zlib1g-dev",
+      "pulseaudio-utils",
+      "libcairo2-dev",
+      "pkg-config",
+      "python3"
+    ],
+    "description": "Chart safe waters at Tideglass Station with numbered clues, optional no-guess boards and a daily survey.",
+    "build_modules": [
+      "cairo"
+    ]
+  },
+  {
+    "name": "kilix-solitaire",
+    "source": "games/solitaire-tui",
+    "executable": "kilix-solitaire",
+    "aliases": [],
+    "category": "game",
+    "runtime": [
+      "wsl"
+    ],
+    "recipe": "game",
+    "title": "Kilix Solitaire",
+    "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
+    "repository": "https://github.com/itsmygithubacct/kilix-games",
+    "build_commands": [
+      "make",
+      "cc"
+    ],
+    "packages": [
+      "build-essential",
+      "zlib1g-dev",
+      "pulseaudio-utils"
+    ],
+    "description": "Drag painted cards through Klondike, Spider, FreeCell, Pyramid and TriPeaks with animated deals, hints and undo.",
+    "make_target": "graphical"
+  },
+  {
+    "name": "tictactoe-gfx",
+    "source": "games/tictactoe-tui",
+    "executable": "tictactoe-gfx",
+    "aliases": [],
+    "category": "game",
+    "runtime": [
+      "wsl"
+    ],
+    "recipe": "game",
+    "title": "Tic-Tac-Toe (graphical)",
+    "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
+    "repository": "https://github.com/itsmygithubacct/kilix-games",
+    "build_commands": [
+      "make",
+      "cc"
+    ],
+    "packages": [
+      "build-essential",
+      "zlib1g-dev",
+      "pulseaudio-utils"
+    ],
+    "description": "Light 25 garden lanterns by beating five opponents at classic, ultimate, squares, gravity and five in a row."
+  },
+  {
+    "name": "kilix-billiards",
+    "source": "kilix-billiards",
+    "executable": "bin/kilix-billiards",
+    "aliases": [],
+    "category": "game",
+    "runtime": [
+      "wsl"
+    ],
+    "recipe": "game",
+    "title": "Kilix Billiards",
+    "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
+    "repository": "https://github.com/itsmygithubacct/kilix-billiards",
+    "build_commands": [
+      "make",
+      "cc",
+      "pkg-config"
+    ],
+    "packages": [
+      "build-essential",
+      "zlib1g-dev",
+      "pulseaudio-utils",
+      "pkg-config"
+    ],
+    "description": "Play 3D eight-ball and nine-ball against the computer or a friend, or line up a dozen trick shots."
+  },
+  {
+    "name": "kilix-pinball",
+    "source": "kilix-pinball",
+    "executable": "bin/kilix-pinball",
+    "aliases": [],
+    "category": "game",
+    "runtime": [
+      "wsl"
+    ],
+    "recipe": "game",
+    "title": "Kilix Pinball",
+    "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
+    "repository": "https://github.com/itsmygithubacct/kilix-pinball",
+    "build_commands": [
+      "make",
+      "cc",
+      "pkg-config"
+    ],
+    "packages": [
+      "build-essential",
+      "zlib1g-dev",
+      "pulseaudio-utils",
+      "pkg-config"
+    ],
+    "description": "Fire the boiler, grind the gears, and trigger multiball on the original Clockwork Cavern pinball table."
+  },
+  {
+    "name": "kilix-hangman",
+    "source": "kilix-hangman",
+    "executable": "bin/kilix-hangman",
+    "aliases": [],
+    "category": "game",
+    "runtime": [
+      "wsl"
+    ],
+    "recipe": "game",
+    "title": "Kilix Hangman",
+    "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
+    "repository": "https://github.com/itsmygithubacct/kilix-hangman",
+    "build_commands": [
+      "make",
+      "cc",
+      "pkg-config"
+    ],
+    "packages": [
+      "build-essential",
+      "zlib1g-dev",
+      "pulseaudio-utils",
+      "pkg-config"
+    ],
+    "description": "Guess the word before Kilix\u2019s last balloon pops in a terminal word game with graphics and text editions."
+  },
+  {
+    "name": "screemage-nukem-dingie-gerbils",
+    "source": "screemage-nukem-dingie-gerbils",
+    "executable": "bin/screemage-nukem-dingie-gerbils",
+    "aliases": [],
+    "category": "game",
+    "runtime": [
+      "wsl"
+    ],
+    "recipe": "game",
+    "title": "Screemage Nukem Dingie Gerbils",
+    "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
+    "repository": "https://github.com/itsmygithubacct/screemage-nukem-dingie-gerbils",
+    "build_commands": [
+      "make",
+      "cc",
+      "pkg-config"
+    ],
+    "packages": [
+      "build-essential",
+      "zlib1g-dev",
+      "pulseaudio-utils",
+      "pkg-config"
+    ],
+    "description": "Brawl through town as four mutant pet-store gerbils on a mission to save its cheese puffs from Emperor Fluffington."
   }
 ]

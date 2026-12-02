@@ -22,6 +22,14 @@ CHECKS = {
     'super-kilix': ['--input-test'],
     'pleb-plant-grower': ['--rules-test'],
     'kilix-land': ['--selftest'],
+    'pleb-tower': ['--selftest'],
+    'kilix-billiards': ['--rules-test'],
+    'kilix-pinball': ['--selftest', '2', '5'],
+    'kilix-hangman': ['--selftest', '20', '5'],
+    'screemage-nukem-dingie-gerbils': ['--selftest', '2', '5'],
+    'kilix-minesweeper': ['--selftest'],
+    'kilix-solitaire': ['--rules-test'],
+    'tictactoe-gfx': ['--rules-test'],
 }
 SOUND = {'kilix-lander', 'joustix', 'kilix-brokeout', 'kilix-lights', 'kilix-jpak',
          'kilix-pong', 'chess-bash', 'kilix-fishtank', 'super-kilix', 'pleb-plant-grower'}

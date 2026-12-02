@@ -58,7 +58,8 @@ try:
         item = {'name': name}
         pane = None
         try:
-            item['version'] = run(['games', 'play', name, '--version']).strip()
+            probe = game.get('probe', ['--version'])
+            item['probe' if 'probe' in game else 'version'] = run(['games', 'play', name, *probe]).strip()
             # Isolate saves/configuration from the owner's normal game profile.
             with tempfile.TemporaryDirectory(prefix='kilix game test ') as home:
                 pane = int(run(['@', 'launch', '--type=tab', '--tab-title=' + name,

@@ -12,9 +12,9 @@ test "${#expected}" -eq 64 || { echo 'Invalid SHA256 length' >&2; exit 1; }
 actual=$(sha256sum "$archive")
 test "${actual%% *}" = "$expected" || { echo 'Companion bundle hash mismatch' >&2; exit 1; }
 if [ "$dependencies" = --install-dependencies ]; then
-    command -v apt-get >/dev/null || { echo 'Install build-essential, zlib development headers, Python 3, curl and PulseAudio clients using your distribution package manager.' >&2; exit 1; }
+    command -v apt-get >/dev/null || { echo 'Install build-essential, pkg-config, Cairo and zlib development headers, Python 3, curl and PulseAudio clients using your distribution package manager.' >&2; exit 1; }
     sudo apt-get update
-    sudo apt-get install -y build-essential zlib1g-dev python3 curl ca-certificates pulseaudio-utils
+    sudo apt-get install -y build-essential pkg-config libcairo2-dev zlib1g-dev python3 curl ca-certificates pulseaudio-utils
 elif [ -n "$dependencies" ]; then
     echo 'Unknown bootstrap option' >&2; exit 1
 fi

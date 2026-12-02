@@ -18,6 +18,11 @@ def write_bundle(args, output):
              'pleb-plant-grower': args.plant_grower,
              'apps': getattr(args, 'apps_root', None),
              'kitty-pty-broker': getattr(args, 'broker', None)}
+    # Standalone game checkouts normally sit alongside the monorepo.
+    games_root = getattr(args, 'games_root', None) or args.games.parent
+    for game in json.loads(Path(__file__).with_name('game-catalog.json').read_text()):
+        name = game['source'].split('/')[0]
+        roots.setdefault(name, games_root / name)
     with tarfile.open(output, 'w:gz') as archive:
         for prefix, revision in pins.items():
             name, _, relative = prefix.partition('/')
@@ -74,6 +79,7 @@ if __name__ == '__main__':
     parser.add_argument('--super-kilix', type=Path, required=True, help='Initialized super-kilix checkout')
     parser.add_argument('--kilix-land', type=Path, required=True, help='Initialized kilix-land checkout')
     parser.add_argument('--plant-grower', type=Path, required=True, help='Initialized pleb-plant-grower checkout')
+    parser.add_argument('--games-root', type=Path, help='Directory containing additional standalone game checkouts (default: alongside --games)')
     parser.add_argument('--apps-root', type=Path, help='Optional initialized public app checkouts')
     parser.add_argument('--broker', type=Path, help='Optional initialized kitty-pty-broker checkout')
     parser.add_argument('--needle-model', type=Path, help='Already installed needle2 asset directory')
