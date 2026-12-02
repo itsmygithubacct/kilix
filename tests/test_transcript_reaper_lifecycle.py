@@ -1,14 +1,18 @@
 """Exercise launcher worker ownership without starting an engine or broker."""
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / 'kilix').read_text()
-HELPERS = SOURCE[SOURCE.index('_kilix_process_start_tick() {'):
-                 SOURCE.index('\n_kilix_validate_private_storage_layout || exit 1')]
+# The extracted functions ask the host-portability helpers (process start
+# tokens), so the fixture carries the canonical copy of that block first.
+HELPERS = ((ROOT / 'scripts' / 'portable.sh').read_text()
+           + SOURCE[SOURCE.index('_kilix_process_start_tick() {'):
+                    SOURCE.index('\n_kilix_validate_private_storage_layout || exit 1')])
 STUBS = '''
 _kilix_read_transcript_config() { _KILIX_TRANSCRIPT_TOTAL=1; _KILIX_TRANSCRIPT_ARCHIVE=1; }
 _kilix_transcript_reap() { echo pass >> "$TEST_PASSES"; }
@@ -52,6 +56,8 @@ _kilix_transcript_reap_periodically "$$" "$((identity + 1))" /unused
             self.assertEqual(result.returncode, 0)
             self.assertFalse(passes.exists())
 
+    @unittest.skipUnless(sys.platform.startswith('linux'),
+                         'parses /proc/PID/stat; other hosts read ps(1)')
     def test_proc_comm_with_spaces_and_parentheses_parses_start_tick(self):
         # Bash sees its child's kernel comm rather than splitting on the first ).
         program = '''import ctypes,time

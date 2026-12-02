@@ -41,7 +41,7 @@ class KilixLauncherTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             ).stdout.strip(),
-            "751c7bb240396f7554ae583899e02ee3d248784d",
+            "abbdf2478786ceaabe9ff9cd71601c02e0326a2e",
         )
 
         with tempfile.TemporaryDirectory() as tmp:

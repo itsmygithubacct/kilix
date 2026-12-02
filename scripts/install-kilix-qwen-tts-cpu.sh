@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Install the locked CPU audition runtime only when its tier is selected.
 set -euo pipefail
+# Locate portable.sh without dirname(1): callers may run this on a bare PATH.
+case "${BASH_SOURCE[0]}" in */*) . "${BASH_SOURCE[0]%/*}/portable.sh" ;; *) . ./portable.sh ;; esac
 umask 077
 
 KILIX_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -31,6 +33,7 @@ case "${1:-}" in
 esac
 
 [ "$(id -u)" -ne 0 ] || fail 'run this as the desktop user'
+[ "$_kilix_userland" = gnu ] || fail 'this locked runtime is built for Debian Linux; Qwen speech is Linux-only'
 [ "$(uname -m)" = x86_64 ] || fail 'this locked CPU runtime supports x86_64 only'
 [ -x /usr/bin/python3.13 ] || fail 'the Debian Python 3.13 interpreter is required'
 uv_cmd="$(command -v uv || true)"
@@ -43,7 +46,7 @@ mkdir -p -- "$root/generations" "$root/tmp"
 [ ! -e "$current" ] || [ -L "$current" ] \
   || fail 'the managed Qwen current path is not a symlink'
 exec 9<"$root"
-flock 9
+kilix_lock_fd 9
 if [ -L "$current" ]; then
   previous="$(readlink -- "$current")"
   case "$previous" in "$root/generations/"*) ;; \
@@ -66,6 +69,6 @@ TMPDIR="$root/tmp" UV_PROJECT_ENVIRONMENT="$generation" \
 printf '%s\n' "$digest" >"$generation/.kilix-verified"
 link="$root/.current-$$"
 ln -s -- "$generation" "$link"
-mv -fT -- "$link" "$current" || fail 'could not publish the Qwen CPU runtime'
+kilix_mv_onto -f "$link" "$current" || fail 'could not publish the Qwen CPU runtime'
 printf 'kilix qwen cpu: runtime ready; model downloads after first-use notice\n' >&2
 printf '%s\n' "$current/bin/python"

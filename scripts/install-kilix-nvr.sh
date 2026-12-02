@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Prepare the exact kilix-nvr camera recorder selected by this Kilix checkout.
 set -euo pipefail
+# Locate portable.sh without dirname(1): callers may run this on a bare PATH.
+case "${BASH_SOURCE[0]}" in */*) . "${BASH_SOURCE[0]%/*}/portable.sh" ;; *) . ./portable.sh ;; esac
 umask 077
 
 KILIX_HOME="${KILIX_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -58,7 +60,7 @@ case "$KILIX_NVR_DIR" in
   /*) ;;
   *) die "KILIX_NVR_DIR must be a normalized absolute path: $KILIX_NVR_DIR" ;;
 esac
-nvr_dir="$(realpath -m -- "$KILIX_NVR_DIR" 2>/dev/null)" \
+nvr_dir="$(kilix_realpath_m "$KILIX_NVR_DIR" 2>/dev/null)" \
   || die "could not normalize KILIX_NVR_DIR=$KILIX_NVR_DIR"
 [ "$nvr_dir" = "$KILIX_NVR_DIR" ] \
   || die "KILIX_NVR_DIR must be normalized and contain no symlink components: $KILIX_NVR_DIR"
@@ -67,7 +69,7 @@ case "$nvr_dir" in
     die "refusing broad kilix-nvr checkout path: $nvr_dir" ;;
 esac
 
-for command in git make cc python3; do
+for command in git "$(kilix_make_tool)" cc python3; do
   command -v "$command" >/dev/null 2>&1 \
     || die "$command is required (install git, make, a C compiler, and sqlite3 and zlib development headers)"
 done
@@ -120,7 +122,7 @@ build_checkout() {
       || die "could not prepare the pinned kilix-nvr module closure"
   fi
   log "building $directory"
-  make --no-print-directory -C "$directory" >&2 \
+  kilix_make --no-print-directory -C "$directory" >&2 \
     || die "build failed (install a C toolchain and zlib development headers)"
   if [ ! -f "$binary" ] || [ -L "$binary" ] || [ ! -x "$binary" ]; then
     die "build did not produce a regular executable: $binary"
@@ -223,7 +225,7 @@ EXCHANGE
 if git -C "$nvr_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   checkout_root="$(git -C "$nvr_dir" rev-parse --show-toplevel 2>/dev/null)" \
     || die "could not resolve the kilix-nvr checkout root"
-  checkout_root="$(realpath -m -- "$checkout_root")"
+  checkout_root="$(kilix_realpath_m "$checkout_root")"
   [ "$checkout_root" = "$nvr_dir" ] \
     || die "$nvr_dir is nested inside a different Git checkout: $checkout_root"
   if [ -n "${_detector_carrier_tmp:-}" ]; then

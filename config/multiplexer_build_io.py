@@ -1,15 +1,24 @@
 """Bounded I/O for the dedicated multiplexer build command."""
 from __future__ import annotations
 
-import ctypes
 import hashlib
 import os
-from pathlib import Path
 import selectors
 import signal
 import stat
 import subprocess
 import time
+
+try:
+    from kilix_sdk import hostproc
+except ImportError:
+    # Loaded by file path (tests, standalone tools) without its package on
+    # sys.path: hostproc needs only the standard library, so load it the same way.
+    import importlib.util as _hostproc_util
+    _hostproc_spec = _hostproc_util.spec_from_file_location(
+        "kilix_sdk_hostproc", os.path.join(os.path.dirname(os.path.abspath(__file__)), "kilix_sdk", "hostproc.py"))
+    hostproc = _hostproc_util.module_from_spec(_hostproc_spec)
+    _hostproc_spec.loader.exec_module(hostproc)
 
 
 def read_file(path, maximum=32 * 1024**2, check=lambda: None):
@@ -60,9 +69,8 @@ class BuildIO:
 
     @staticmethod
     def reap():
-        children = Path(f'/proc/self/task/{os.getpid()}/children')
         while True:
-            for value in children.read_text().split():
+            for value in hostproc.children(os.getpid()):
                 try:
                     os.kill(int(value), signal.SIGKILL)
                 except ProcessLookupError:
@@ -118,8 +126,10 @@ class BuildIO:
                 child.stdout.close()
 
     def supervise(self):
-        if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0):
-            raise OSError('cannot supervise multiplexer build')
+        try:
+            hostproc.set_child_subreaper()
+        except OSError as error:
+            raise OSError('cannot supervise multiplexer build') from error
         for number in (signal.SIGINT, signal.SIGTERM):
             signal.signal(number, self.stop)
 
