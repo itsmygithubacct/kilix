@@ -466,6 +466,47 @@ class VoiceCliTests(unittest.TestCase):
             worker.join(2)
             server.close()
 
+    def test_voice_doctor_names_a_daemon_older_than_the_ready_handshake(self):
+        self.hermetic_path()
+        self._stub_pactl("fixture_sink", "fixture_source")
+        session = Path(self.environment["KILIX_SESSION_HOME"]) / "voice"
+        session.mkdir(parents=True, mode=0o700)
+        for protocol, older in (({"major": 1, "minor": 2}, True), (None, True),
+                                ({"major": 1, "minor": 3}, False)):
+            with self.subTest(protocol=protocol):
+                server = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+                server.bind(str(session / "control.sock"))
+                server.listen(8)
+                server.settimeout(.1)
+                done = threading.Event()
+                status = {"listening": False, "speaking": False}
+                if protocol is not None:
+                    status["protocol"] = protocol
+
+                def serve():
+                    while not done.is_set():
+                        try:
+                            client, _ = server.accept()
+                        except socket.timeout:
+                            continue
+                        with client:
+                            client.recv(65536)
+                            client.send(json.dumps({"ok": True, "status": status}).encode())
+
+                worker = threading.Thread(target=serve, daemon=True)
+                worker.start()
+                try:
+                    result = self.run_kilix("voice", "doctor")
+                finally:
+                    done.set()
+                    worker.join(2)
+                    server.close()
+                    (session / "control.sock").unlink(missing_ok=True)
+                shown = "%d.%d" % (protocol["major"], protocol["minor"]) if protocol else "unknown"
+                self.assertIn(f"daemon protocol: {shown}", result.stdout)
+                self.assertEqual("older than 1.3" in result.stdout, older, result.stdout)
+                self.assertEqual("voice install" in result.stdout, older, result.stdout)
+
     def _stub_pactl(self, default_sink, default_source=None):
         if default_source is None:
             default_source = default_sink + ".monitor"

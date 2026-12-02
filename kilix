@@ -2806,6 +2806,16 @@ def cmd_stop():
 
 def cmd_status():
     reply = daemon_status()
+    if sys.argv[2:3] == ["protocol"]:
+        # "major.minor" of the running daemon; "unknown" from one too old to say.
+        protocol = reply.get("protocol")
+        major = protocol.get("major") if isinstance(protocol, dict) else None
+        minor = protocol.get("minor") if isinstance(protocol, dict) else None
+        if type(major) is int and type(minor) is int:
+            print("%d.%d" % (major, minor))
+        else:
+            print("unknown")
+        return
     if sys.argv[2:3] == ["summary"]:
         print("running", end="")
         retained = reply.get("retained_cleanup", [])
@@ -3211,7 +3221,7 @@ _kilix_voice_tool_state() {
 
 _kilix_voice_doctor() {
   local info server default_source default_sink library model cap tool
-  local effective_source effective_sink
+  local effective_source effective_sink protocol
   _kilix_read_voice_config
   cap="$_KILIX_VOICE_TTS_MAX_CHARS"
   [ "$cap" = unlimited ] || cap="$cap characters"
@@ -3296,6 +3306,19 @@ _kilix_voice_doctor() {
     printf 'speech model: not installed (%s)\n' "$model"
   fi
   printf 'daemon: %s (%s)\n' "$(_kilix_voice_daemon_state)" "$_KILIX_VOICE_CONTROL"
+  # Voice protocol 1.3 adds the `ready` handshake that lets speak send more
+  # than one 64 KiB local record (FreeBSD cuts longer ones). An older daemon
+  # still serves Linux, with speak falling back to unannounced records.
+  if protocol="$(_kilix_voice_request status protocol 2>/dev/null)"; then
+    case "$protocol" in
+      1.[0-2]|unknown)
+        printf '%s\n' \
+          "daemon protocol: $protocol (older than 1.3, which this kilix speaks)" \
+          "  Text over 64 KiB is sent the old way, which only Linux delivers whole." \
+          "  Update it: '$_self voice install', then '$_self voice stop' so the next request starts the new daemon." ;;
+      *) printf 'daemon protocol: %s\n' "$protocol" ;;
+    esac
+  fi
   for tool in kilix-voiced kilix-tts kilix-stt; do
     printf '%s: %s\n' "$tool" "$(_kilix_voice_tool_state "$tool")"
   done
