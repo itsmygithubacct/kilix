@@ -27,7 +27,7 @@ class BootstrapArchitectureTests(unittest.TestCase):
             binary = root / 'bin'
             binary.mkdir()
             uname = binary / 'uname'
-            uname.write_text('#!/bin/sh\necho aarch64\n')
+            uname.write_text('#!/bin/sh\n[ "${1:-}" = -s ] && echo Linux || echo aarch64\n')
             uname.chmod(0o755)
             curl = binary / 'curl'
             curl.write_text('#!/bin/sh\n'
@@ -68,7 +68,7 @@ class BootstrapArchitectureTests(unittest.TestCase):
                 binary = root / 'bin'
                 binary.mkdir()
                 uname = binary / 'uname'
-                uname.write_text('#!/bin/sh\necho aarch64\n')
+                uname.write_text('#!/bin/sh\n[ "${1:-}" = -s ] && echo Linux || echo aarch64\n')
                 uname.chmod(0o755)
                 storage = root / 'state'
                 env = sandbox_env()

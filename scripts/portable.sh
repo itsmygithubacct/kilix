@@ -112,7 +112,7 @@ kilix_lock_tool() {
   if [ "$_kilix_userland" = bsd ]; then printf 'lockf\n'; else printf 'flock\n'; fi
 }
 kilix_lock_fd() {
-  if [ "$_kilix_userland" = bsd ]; then lockf -s "$1"; else flock -x "$1"; fi
+  if [ "$_kilix_userland" = bsd ]; then lockf -s "$1"; else flock "$1"; fi
 }
 # The same lock, but fail at once instead of waiting when it is held.
 kilix_lock_fd_try() {

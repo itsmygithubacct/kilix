@@ -227,7 +227,7 @@ def package_files(root: Path):
 
 PACKAGED_CONTENT = Path('/usr/share/kilix/third_party/kilix-content')
 # SHA-256 over the paths and file hashes consumed from CONTENT_REF.
-CONTENT_PAYLOAD_SHA256 = '62f147adea2a10af12949ce1c082943f799b7eddd0ff82aae91bbe31b6564536'
+CONTENT_PAYLOAD_SHA256 = 'b938a8276c7ea3444cdad6ce56690ccea9683ce8b97f820e638850bdd25a0d22'
 
 
 def content_payload_digest(content):
