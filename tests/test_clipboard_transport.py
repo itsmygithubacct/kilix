@@ -1,6 +1,7 @@
 """Real authenticated X11 clipboard exchanges, including INCR and races."""
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import select
 import shutil
 import sys
@@ -205,6 +206,54 @@ class ClipboardTransportTests(unittest.TestCase):
         session = self.sessions[which]
         owner = session.xd.get_selection_owner(session.xd.intern_atom('CLIPBOARD'))
         return owner.id if owner else 0
+
+    def test_same_tick_previous_owner_notice_preserves_current_copy(self):
+        value = clip.Content.from_text('new copy')
+        owner = self.owner(value)
+        self.pump(lambda: self.hub.content == value)
+        previous = self.bridges[0]
+        # Replay the older XFixes record after our claim was sent. Both
+        # ownership changes occurred within the same server clock tick.
+        owner._handle(SimpleNamespace(type=owner._selection_event,
+            selection=owner.atoms['CLIPBOARD'], owner=previous.win,
+            selection_timestamp=owner._timestamp, timestamp=owner._timestamp))
+        self.assertEqual(self.receive('UTF8_STRING', which=0)[0], b'new copy')
+        self.assertEqual(owner._selection_owner, owner.win.id)
+
+    def test_buffered_previous_owner_notice_preserves_pending_copy(self):
+        value = clip.Content.from_text('pending copy')
+        owner = self.owner(value)
+        previous = self.bridges[0]
+        # The previous owner refreshed before our timestamp request, but
+        # its notification was still queued when we submitted the copy.
+        owner._handle(SimpleNamespace(type=owner._selection_event,
+            selection=owner.atoms['CLIPBOARD'], owner=previous.win,
+            selection_timestamp=previous._timestamp, timestamp=previous._timestamp))
+        self.pump(lambda: self.hub.content == value)
+
+    def test_queued_refresh_respects_another_client_claim_in_the_same_tick(self):
+        bridge = self.bridges[0]
+        bridge.push(clip.Content.from_text('refresh'))
+        bridge.d.sync()
+        while True:
+            self.assertGreater(bridge.d.pending_events(), 0)
+            ev = bridge.d.next_event()
+            if ev.type == X.PropertyNotify and ev.atom == bridge.atoms['_KILIX_CLIP_TIME']:
+                break
+            bridge._handle(ev)
+        d = self.sessions[0].xd
+        app = d.screen().root.create_window(-10, -10, 1, 1, 0, X.CopyFromParent,
+            window_class=X.InputOnly, visual=X.CopyFromParent)
+        try:
+            app.set_selection_owner(d.intern_atom('CLIPBOARD'), ev.time)
+            d.sync()
+            self.assertEqual(self.clipboard_owner(0), app.id)
+            bridge._handle(ev)
+            bridge.d.sync()
+            self.assertEqual(self.clipboard_owner(0), app.id)
+        finally:
+            app.destroy()
+            d.flush()
 
     def test_source_release_clears_the_mirrored_copy_on_every_other_display(self):
         # A password manager's auto-clear releases CLIPBOARD (QClipboard::clear).
