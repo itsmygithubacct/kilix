@@ -163,5 +163,14 @@
   "screemage-nukem-dingie-gerbils/third_party/kilix-game-sdk/kilix-game-kit/third_party/kitty-terminal-session/third_party/kitty-framebuffer": "784d8aaef6b35acc2306434eb330ab9fe1787359",
   "screemage-nukem-dingie-gerbils/third_party/kilix-game-sdk/kilix-game-kit/third_party/kitty-terminal-session/third_party/kitty-input": "fca32e2d0f641344eeadb8f242147225d41bff55",
   "screemage-nukem-dingie-gerbils/third_party/kilix-game-sdk/kilix-game-kit/third_party/pcm-mixer": "d2f51329644505a3f770443806200b94194f4825",
-  "screemage-nukem-dingie-gerbils/third_party/kilix-game-sdk/kilix-game-kit/third_party/soft-raster": "66449a9cddae6ee2f39a8013362aee616e772da5"
+  "screemage-nukem-dingie-gerbils/third_party/kilix-game-sdk/kilix-game-kit/third_party/soft-raster": "66449a9cddae6ee2f39a8013362aee616e772da5",
+  "legend-of-kilix": "e0bc0e41fb8e0e5a9c3547b4197107069299a5cf",
+  "legend-of-kilix/third_party/kilix-content": "014456a4c5a36dcd1384334b3b4605bf73e8b9b9",
+  "legend-of-kilix/third_party/kilix-game-sdk": "5920a616a169d6a7b044bc2407df087ebdc118a8",
+  "legend-of-kilix/third_party/kilix-game-sdk/kilix-game-kit/third_party/kilix-state": "fb16b6d2e1423248f5a723db0aa47864136f581d",
+  "legend-of-kilix/third_party/kilix-game-sdk/kilix-game-kit/third_party/kitty-terminal-session": "8078e69a935452ffe3768d8908bafb80f8081073",
+  "legend-of-kilix/third_party/kilix-game-sdk/kilix-game-kit/third_party/kitty-terminal-session/third_party/kitty-framebuffer": "f6c1e3c55b39dbc06c8973eafa7ce009d1bb2ae6",
+  "legend-of-kilix/third_party/kilix-game-sdk/kilix-game-kit/third_party/kitty-terminal-session/third_party/kitty-input": "5337f3f74fbc5a5f4c7b682f635691ec0dd255c0",
+  "legend-of-kilix/third_party/kilix-game-sdk/kilix-game-kit/third_party/pcm-mixer": "eb5a52815567f5e937fa6c83a8a7868e87be3cfb",
+  "legend-of-kilix/third_party/kilix-game-sdk/kilix-game-kit/third_party/soft-raster": "b42a8e4a4dc14e082f8971708dd9bca781f2699d"
 }

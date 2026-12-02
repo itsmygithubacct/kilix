@@ -112,6 +112,7 @@ GAME_TOGGLE_IDS = (
     ("kilix-pinball", "Kilix Pinball"),
     ("kilix-hangman", "Kilix Hangman"),
     ("screemage-nukem-dingie-gerbils", "Screemage Nukem Dingie Gerbils"),
+    ("legend-of-kilix", "Legend of Kilix"),
 )
 
 

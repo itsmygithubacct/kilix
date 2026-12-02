@@ -605,5 +605,34 @@
       "pkg-config"
     ],
     "description": "Brawl through town as four mutant pet-store gerbils on a mission to save its cheese puffs from Emperor Fluffington."
+  },
+  {
+    "name": "legend-of-kilix",
+    "source": "legend-of-kilix",
+    "executable": "legend-of-kilix",
+    "aliases": [],
+    "category": "game",
+    "runtime": [
+      "wsl"
+    ],
+    "recipe": "game",
+    "title": "Legend of Kilix",
+    "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
+    "repository": "https://github.com/itsmygithubacct/legend-of-kilix",
+    "build_commands": [
+      "make",
+      "cc",
+      "python3"
+    ],
+    "packages": [
+      "build-essential",
+      "zlib1g-dev",
+      "pulseaudio-utils",
+      "python3"
+    ],
+    "description": "Explore Hearthside and its mirrored Echo layer as a firekitten salvager on a quest to relight five beacons.",
+    "probe": [
+      "--selftest"
+    ]
   }
 ]
