@@ -190,7 +190,7 @@ normalize_absolute() {
 # The broad-root refusals compare both the spelling and the resolved target,
 # so a symlink cannot stand in for / or $HOME.
 resolved_path() {
-  realpath -m -- "$1" 2>/dev/null || printf '%s\n' "$1"
+  kilix_realpath_m "$1" 2>/dev/null || printf '%s\n' "$1"
 }
 home_resolved="$(resolved_path "$HOME")"
 is_broad_root() {

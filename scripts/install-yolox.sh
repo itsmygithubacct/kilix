@@ -160,12 +160,12 @@ if [ "${KILIX_YOLOX_INTERNAL:-0}" = 1 ]; then
   case "$yolox_dir" in "$internal_parent"/.generations/gen-*) ;; *) die "invalid internal generation path" ;; esac
   case "${yolox_dir#"$internal_parent"/.generations/}" in */*|.|..) die "invalid internal generation path" ;; esac
   [ -n "$internal_parent" ] && [ -d "$internal_parent" ] \
-    && [ "$(realpath -e -- "$internal_parent")" = "$internal_parent" ] \
+    && [ "$(kilix_realpath_e "$internal_parent")" = "$internal_parent" ] \
     && [ "$KILIX_YOLOX_SRC" = "$yolox_dir/source" ] \
     || die "invalid internal generation source"
   if [ -e "$internal_parent/.current" ] || [ -L "$internal_parent/.current" ]; then
     [ -L "$internal_parent/.current" ] \
-      && [ "$(realpath -m -- "$internal_parent/.current")" != "$yolox_dir" ] \
+      && [ "$(kilix_realpath_m "$internal_parent/.current")" != "$yolox_dir" ] \
       || die "refusing to prepare the selected generation in place"
   fi
   case "$action" in
@@ -196,7 +196,7 @@ if [ "${KILIX_YOLOX_INTERNAL:-0}" != 1 ] && [ "$action" != --print-ref ]; then
     case "${target#.generations/}" in */*|.|..) die "invalid runtime generation selection" ;; esac
     selected="$runtime_base/$target"
     [ -d "$selected" ] && [ ! -L "$selected" ] \
-      && [ "$(realpath -e -- "$selected")" = "$selected" ] \
+      && [ "$(kilix_realpath_e "$selected")" = "$selected" ] \
       || die "runtime generation selection is missing or unsafe"
     yolox_dir="$selected"
     KILIX_YOLOX_SRC="$selected/source"
@@ -637,7 +637,7 @@ install_generation() {
   local config="${KILIX_USER_CONFIG_DIRECTORY:-$GPU_TERMINAL_DATA_HOME/kilix/config}"
   [ -f "$transaction" ] && [ ! -L "$transaction" ] \
     || die "runtime generation installer is unavailable"
-  exec "$KILIX_PYTHON" -I -B "$transaction" "$(realpath -e -- "${BASH_SOURCE[0]}")" \
+  exec "$KILIX_PYTHON" -I -B "$transaction" "$(kilix_realpath_e "${BASH_SOURCE[0]}")" \
     "$KILIX_HOME" "$runtime_base" "$requested_source" "$config/kilix.env" \
     "$KILIX_YOLOX_MODEL" "$KILIX_YOLOX_SIZE"
 }
@@ -699,7 +699,7 @@ case "$action" in
       config="${KILIX_USER_CONFIG_DIRECTORY:-$GPU_TERMINAL_DATA_HOME/kilix/config}"
       [ -f "$transaction" ] && [ ! -L "$transaction" ] \
         || die "runtime generation installer is unavailable"
-      "$KILIX_PYTHON" -I -B "$transaction" "$(realpath -e -- "${BASH_SOURCE[0]}")" \
+      "$KILIX_PYTHON" -I -B "$transaction" "$(kilix_realpath_e "${BASH_SOURCE[0]}")" \
         "$KILIX_HOME" "$runtime_base" "$requested_source" "$config/kilix.env" \
         "$KILIX_YOLOX_MODEL" "$KILIX_YOLOX_SIZE"
       KILIX_YOLOX_RUN_PREPARED=1 exec "${BASH_SOURCE[0]}" --run "${detector_args[@]}"

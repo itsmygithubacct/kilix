@@ -81,7 +81,7 @@ detector_carrier_prepare() {
     *) printf '%s\n' 'detector source carrier: unsafe Git configuration path' >&2; return 1 ;;
   esac
   [ -f "$config" ] && [ ! -L "$config" ] \
-    && [ "$(realpath -m -- "$config")" = "$config" ] \
+    && [ "$(kilix_realpath_m "$config")" = "$config" ] \
     || { printf '%s\n' 'detector source carrier: invalid Git configuration' >&2; return 1; }
   # The generic helper maps only verified source nodes to file:// repositories.
   # Git children inherit these settings, so an unlisted URL cannot go online.

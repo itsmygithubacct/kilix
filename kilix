@@ -1194,7 +1194,7 @@ _kilix_pty_cli() {
       runtime="${target:-$(_kilix_resolve_pty_broker_runtime)}" || return 1
       _kilix_validate_pty_broker_runtime "$runtime" || return 1
       if [ ! -d "$runtime" ] || [ -L "$runtime" ] \
-           || [ "$(stat -c '%u' -- "$runtime" 2>/dev/null)" != "$(id -u)" ]; then
+           || [ "$(kilix_stat_uid "$runtime" 2>/dev/null)" != "$(id -u)" ]; then
         echo "kilix pty: not a directory of yours: $runtime" >&2
         return 1
       fi
@@ -1299,12 +1299,12 @@ _kilix_pty_journal_archive() (
   case "$budget" in ''|*[!0-9]*) budget=268435456 ;; esac
   [ "$budget" -gt 0 ] || return 0
   if [ -d "$reaped" ] && [ ! -L "$reaped" ] \
-       && [ "$(stat -c '%u' -- "$reaped" 2>/dev/null)" = "$(id -u)" ]; then
+       && [ "$(kilix_stat_uid "$reaped" 2>/dev/null)" = "$(id -u)" ]; then
     have=1
   fi
   [ "$have" = 1 ] || { [ -d "$dest" ] && [ ! -L "$dest" ]; } || return 0
-  command -v flock >/dev/null 2>&1 && command -v zstd >/dev/null 2>&1 || {
-    [ "$quiet" = 1 ] || echo "kilix: flock and zstd are required to archive PTY journals" >&2
+  command -v zstd >/dev/null 2>&1 || {
+    [ "$quiet" = 1 ] || echo "kilix: zstd is required to archive PTY journals" >&2
     return 0
   }
   _kilix_hold_lock "$KILIX_STATE_DIRECTORY/pty-journals.lock" || lockrc=$?
@@ -1360,8 +1360,8 @@ _kilix_pty_journal_archive() (
           tmp_meta=""
           if [ ! -f "$dest/$stem.meta" ]; then
             tmp_meta="$(mktemp "$dest/.$stem.meta.XXXXXX")" \
-              && _kilix_pty_archive_meta "$meta" "$id" "$started" "$(stat -c%s -- "$file")" \
-                   "$(stat -c%s -- "$target")" "$tmp_meta" \
+              && _kilix_pty_archive_meta "$meta" "$id" "$started" "$(kilix_stat_size "$file")" \
+                   "$(kilix_stat_size "$target")" "$tmp_meta" \
               && chmod 0600 "$tmp_meta" && mv -f -- "$tmp_meta" "$dest/$stem.meta" \
               || { [ -z "$tmp_meta" ] || rm -f -- "${tmp_meta:?}"; errors=$((errors + 1)); continue; }
           fi
@@ -1378,7 +1378,7 @@ _kilix_pty_journal_archive() (
            && timeout -k 2 "$zlimit" zstd -dcq --long=27 -- "$tmp" 2>/dev/null | cmp -s -- - "$file" \
            && chmod 0600 "$tmp" "$tmp_meta" \
            && touch -r "$file" "$tmp"; then
-        raw="$(stat -c%s -- "$file")"; packed="$(stat -c%s -- "$tmp")"
+        raw="$(kilix_stat_size "$file")"; packed="$(kilix_stat_size "$tmp")"
         _kilix_pty_archive_meta "$meta" "$id" "$started" "$raw" "$packed" "$tmp_meta"
         if mv -f -- "$tmp" "$target" \
              && mv -f -- "$tmp_meta" "$dest/$stem.meta" \
@@ -1414,9 +1414,9 @@ _kilix_pty_journal_archive() (
       # The reader never lists the IDs "." and "..": they are not ours to count or evict.
       [ "${BASH_REMATCH[1]}" != . ] && [ "${BASH_REMATCH[1]}" != .. ] || continue
       stem="${base%.journal.zst}"
-      size=$(stat -c%s -- "$file" 2>/dev/null || echo 0)
+      size=$(kilix_stat_size "$file" 2>/dev/null || echo 0)
       if [ -f "$dest/$stem.meta" ] && [ ! -L "$dest/$stem.meta" ]; then
-        size=$((size + $(stat -c%s -- "$dest/$stem.meta" 2>/dev/null || echo 0)))
+        size=$((size + $(kilix_stat_size "$dest/$stem.meta" 2>/dev/null || echo 0)))
       fi
       used=$((used + size))
       entries+=("${BASH_REMATCH[2]} $stem $size")
@@ -1968,8 +1968,8 @@ _kilix95_is_packaged_tree() {
   [ ! -e "$dir/.git" ] && [ ! -L "$dir/.git" ] || return 1
   [ -f "$dir/main.py" ] && [ ! -L "$dir/main.py" ] || return 1
   for path in "$dir" "$dir/main.py"; do
-    [ "$(stat -c %u "$path" 2>/dev/null)" = 0 ] || return 1
-    mode="$(stat -c %a "$path" 2>/dev/null)" || return 1
+    [ "$(kilix_stat_uid "$path" 2>/dev/null)" = 0 ] || return 1
+    mode="$(kilix_stat_mode "$path" 2>/dev/null)" || return 1
     # group and other write bits are the last two octal digits' 2 bit
     case "$mode" in
       *[2367][0-7]|*[0-7][2367]) return 1 ;;
@@ -2062,7 +2062,7 @@ _kilix_female02_present() {
   # for every speak. The catalog marker is the content-store onnx.
   local marker="$KILIX_DATA_HOME/desktop-apps/assets/kilix-female-02/kilix-female-02.onnx"
   [ -f "$marker" ] && [ ! -L "$marker" ] || return 1
-  [ "$(stat -c %s -- "$marker" 2>/dev/null || echo 0)" = 63522221 ]
+  [ "$(kilix_stat_size "$marker" 2>/dev/null || echo 0)" = 63522221 ]
 }
 _kilix_ensure_speech_voice() {
   _kilix_read_voice_config
