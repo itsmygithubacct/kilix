@@ -172,7 +172,9 @@ if [[ $- == *i* ]]; then
             # Creating a directory atomically lets only one new shell print.
             _kilix_tb_notices="${_kilix_tb_stamp%/*}/tb-notices"
             if _kilix_tb_notice_id="$(
-                { printf '%s\0' "$_kilix_tb_py"; type tb; } | sha256sum
+                # sha256sum (GNU); FreeBSD's base sha256 prints the bare digest.
+                { printf '%s\0' "$_kilix_tb_py"; type tb; } |
+                    if command -v sha256sum >/dev/null 2>&1; then sha256sum; else /sbin/sha256; fi
             )" && (
                 umask 077
                 mkdir -p -- "$_kilix_tb_notices" &&

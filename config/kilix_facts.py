@@ -125,7 +125,24 @@ def _gib(nbytes: int) -> str:
     return f"{value:.1f} GiB"
 
 
+# FreeBSD has no /proc/meminfo or /proc/loadavg: the same facts come from sysctl.
+BSD = sys.platform.startswith("freebsd")
+
+
+def _sysctl(*names: str) -> list[int]:
+    import subprocess
+    out = subprocess.run(["/sbin/sysctl", "-n", *names], capture_output=True, text=True,
+                         timeout=5, check=False, stdin=subprocess.DEVNULL).stdout.split()
+    if len(out) != len(names):
+        raise FactError("memory observation is incomplete")
+    return [int(value) for value in out]
+
+
 def _memory() -> str:
+    if BSD:  # available = free + inactive pages, as MemAvailable counts reclaimable memory
+        total, page, free, inactive = _sysctl("hw.physmem", "hw.pagesize", "vm.stats.vm.v_free_count",
+                                              "vm.stats.vm.v_inactive_count")
+        return f"{_gib((free + inactive) * page)} available of {_gib(total)}"
     found = {}
     for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
         key, _, value = line.partition(":")
@@ -137,6 +154,15 @@ def _memory() -> str:
 
 
 def _swap() -> str:
+    if BSD:
+        import subprocess
+        rows = subprocess.run(["/usr/sbin/swapinfo", "-k"], capture_output=True, text=True, timeout=5,
+                              check=False, stdin=subprocess.DEVNULL).stdout.splitlines()[1:]
+        devices = [row.split() for row in rows if row.startswith("/")]
+        total = sum(int(row[1]) for row in devices) * 1024
+        if total == 0:
+            return "no swap"
+        return f"{_gib(sum(int(row[3]) for row in devices) * 1024)} free of {_gib(total)}"
     found = {}
     for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
         key, _, value = line.partition(":")
@@ -150,7 +176,10 @@ def _swap() -> str:
 
 
 def _cpu() -> str:
-    load = Path("/proc/loadavg").read_text(encoding="utf-8").split()
+    if BSD:
+        load = [f"{value:.2f}" for value in os.getloadavg()]
+    else:
+        load = Path("/proc/loadavg").read_text(encoding="utf-8").split()
     cpus = os.cpu_count() or 0
     return f"load {load[0]}, {load[1]}, {load[2]} on {cpus} CPUs"
 
@@ -169,6 +198,15 @@ def _disk_path(text: str) -> str:
 
 def _disk(text: str) -> str:
     path = _disk_path(text)
+    if BSD:
+        # FreeBSD's df has no --output; statvfs gives the same figures as GNU df:
+        # size f_blocks and available f_bavail, in f_frsize units.
+        try:
+            info = os.statvfs(path)
+        except OSError as error:
+            raise FactError((error.strerror or "query failed")[:500]) from error
+        return (f"{_gib(info.f_bavail * info.f_frsize)} available of "
+                f"{_gib(info.f_blocks * info.f_frsize)} on {path}")
     import subprocess
     result = subprocess.run(
         ["/usr/bin/df", "--block-size=1", "--output=size,used,avail", "--", path],
