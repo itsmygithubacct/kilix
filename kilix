@@ -124,16 +124,21 @@ esac
 
 if [ "${1:-}" = power-controls ]; then
   shift
+  # The host's own python3, as kilix_system_python (defined further down) names it.
+  case "$(uname -s)" in
+    FreeBSD|DragonFly|NetBSD|OpenBSD|Darwin) _kilix_power_python=/usr/local/bin/python3 ;;
+    *) _kilix_power_python=/usr/bin/python3 ;;
+  esac
   if [ "${1:-}" = --native ]; then
     shift
-    exec /usr/bin/python3 -B "$KILIX_HOME/config/content_app.py" run kilix-power-controls -- --native "$@"
+    exec "$_kilix_power_python" -B "$KILIX_HOME/config/content_app.py" run kilix-power-controls -- --native "$@"
   fi
   case "${1:-}" in
     --help|-h|--version|--show)
-      exec /usr/bin/python3 -B "$KILIX_HOME/config/content_app.py" run kilix-power-controls -- "$@" ;;
+      exec "$_kilix_power_python" -B "$KILIX_HOME/config/content_app.py" run kilix-power-controls -- "$@" ;;
   esac
   exec "$KILIX_HOME/kilix" run --size 1000x720 \
-    /usr/bin/python3 -B "$KILIX_HOME/config/content_app.py" run kilix-power-controls -- --native "$@"
+    "$_kilix_power_python" -B "$KILIX_HOME/config/content_app.py" run kilix-power-controls -- --native "$@"
 fi
 # END TUI ROOT ARGUMENTS
 GPU_TERMINAL_SOURCE_HOME="${GPU_TERMINAL_SOURCE_HOME:-$HOME/.local/gpu_terminal/sources}"
@@ -4770,7 +4775,7 @@ print(apps_root())
     exit 0 ;;
   voicebox|kilix-voicebox)
     shift
-    exec /usr/bin/python3 -I -B -c '
+    exec "$(kilix_system_python)" -I -B -c '
 import sys
 sys.path.insert(0,sys.argv[1])
 from kilix_sdk.voicebox import main
@@ -4779,7 +4784,7 @@ raise SystemExit(main(sys.argv[2:]))
     ;;
   youtube)
     shift
-    exec /usr/bin/python3 -I -B -c '
+    exec "$(kilix_system_python)" -I -B -c '
 import sys
 sys.path.insert(0, sys.argv[1])
 from youtube import main
@@ -4796,7 +4801,7 @@ raise SystemExit(main(sys.argv[2:]))
     ;;
   split|kilix-split)
     shift
-    exec /usr/bin/python3 -I -B -c '
+    exec "$(kilix_system_python)" -I -B -c '
 import sys
 sys.path.insert(0,sys.argv[1])
 from kilix_sdk.split_cli import main
@@ -4870,7 +4875,7 @@ raise SystemExit(main(sys.argv[2:]))
         echo "kilix tts: Paradee runtime is missing" >&2
         exit 1
       fi
-      /usr/bin/python3 -I -B "$_paradee_runtime" install || exit $?
+      "$(kilix_system_python)" -I -B "$_paradee_runtime" install || exit $?
       _tts_rest=()
       _tts_previous=""
       for _tts_argument in "$@"; do
@@ -4892,8 +4897,8 @@ raise SystemExit(main(sys.argv[2:]))
       set -- "${_tts_rest[@]}"
     fi
     if [ "$_paradee_session" = 1 ] && [ -f "$_paradee_runtime" ] && [ ! -L "$_paradee_runtime" ]; then
-      if /usr/bin/python3 -I -B "$_paradee_runtime" engine >/dev/null; then
-        exec /usr/bin/python3 -I -B "$_paradee_runtime" session "$@"
+      if "$(kilix_system_python)" -I -B "$_paradee_runtime" engine >/dev/null; then
+        exec "$(kilix_system_python)" -I -B "$_paradee_runtime" session "$@"
       fi
     fi
     # Read-aloud needs neither the recognition library nor an acoustic model, so
