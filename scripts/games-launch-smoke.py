@@ -28,6 +28,12 @@ Two ways to start a game:
     runs the installed executable from the selected profile directly, with
     the launcher's working directory (the executable's directory).
 
+``--binary-dir DIR``
+    runs ``DIR/GAME`` from ``DIR``: the WSL companion's game wrappers
+    (``bin/`` of a generation built from the archives
+    ``windows/wsl/catalog_sources.materialize`` extracts). With no games
+    named, it checks every game in ``DIR/../game-catalog.json``.
+
 Neither opens a Kilix tab or window. ``--setup`` first runs
 ``kilix games play GAME --setup-only`` (fetch and build if needed).
 
@@ -454,6 +460,20 @@ def installed_binary(kilix_home: Path, game: str) -> str | None:
             or games.kilix_content.Installer(games._content_root(spec)).ready(spec))  # noqa: SLF001
 
 
+def wsl_catalog(binary_dir: Path) -> list[dict]:
+    """The game catalog a WSL companion generation was built with."""
+    path = binary_dir.parent / "game-catalog.json"
+    return json.loads(path.read_text()) if path.is_file() else []
+
+
+def quit_keys_for(game: str, aliases: tuple[str, ...] = ()) -> tuple[str, ...]:
+    """A game's own quit path (looked up by id, then by any alias), then the defaults."""
+    for name in (game, *aliases):
+        if name in QUIT_KEYS:
+            return QUIT_KEYS[name] + DEFAULT_QUIT_KEYS
+    return DEFAULT_QUIT_KEYS
+
+
 def launch_environment() -> dict[str, str]:
     env = dict(os.environ)
     # Without a remote-control socket the launcher boots in place; it never
@@ -468,6 +488,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("games", nargs="*", help="catalog ids (default: every catalog game)")
     parser.add_argument("--via", choices=("launcher", "binary"), default="launcher")
+    parser.add_argument("--binary-dir", type=Path,
+                        help="run DIR/GAME from DIR (a WSL companion generation's bin/)")
     parser.add_argument("--setup", action="store_true",
                         help="run `kilix games play GAME --setup-only` first")
     parser.add_argument("--seconds", type=float, default=6.0,
@@ -481,7 +503,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", type=Path, help="write the results here")
     args = parser.parse_args(argv)
 
-    games = args.games or catalog_games(KILIX_HOME)
+    aliases: dict[str, tuple[str, ...]] = {}
+    if args.binary_dir:
+        if args.setup:
+            parser.error("--setup builds through the launcher; --binary-dir runs a built generation")
+        args.binary_dir = args.binary_dir.resolve()
+        args.via = "binary-dir"
+        for entry in wsl_catalog(args.binary_dir):
+            names = (entry["name"], *entry.get("aliases", ()))
+            for name in names:
+                aliases[name] = names
+        games = args.games or [entry["name"] for entry in wsl_catalog(args.binary_dir)]
+        if not games:
+            parser.error("--binary-dir: name the games, or give a bin/ beside game-catalog.json")
+    else:
+        games = args.games or catalog_games(KILIX_HOME)
     env = launch_environment()
     env["KILIX_HOME"] = str(KILIX_HOME)
     kilix = str(KILIX_HOME / "kilix")
@@ -496,7 +532,14 @@ def main(argv: list[str] | None = None) -> int:
                 results.append(result)
                 print(f"{game:32} SETUP FAILED ({setup.returncode})", flush=True)
                 continue
-        if args.via == "launcher":
+        if args.binary_dir:
+            binary = args.binary_dir / game
+            if not os.access(binary, os.X_OK):
+                results.append(Result(game=game, via=args.via, note="not installed"))
+                print(f"{game:32} NOT INSTALLED in {args.binary_dir}", flush=True)
+                continue
+            command, cwd = [str(binary)], str(args.binary_dir)
+        elif args.via == "launcher":
             command, cwd = [kilix, "games", "play", game], None
         else:
             binary = installed_binary(KILIX_HOME, game)
@@ -506,7 +549,7 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             command, cwd = [binary], os.path.dirname(binary)
         keys = tuple(k for k in args.quit_keys.split(",") if k) or \
-            QUIT_KEYS.get(game, ()) + DEFAULT_QUIT_KEYS
+            quit_keys_for(game, aliases.get(game, ()))
         result = smoke(game, command, cwd=cwd, env=env, seconds=args.seconds,
                        quit_keys=keys, via=args.via,
                        reply_delay=args.reply_delay_ms / 1000)
@@ -520,6 +563,9 @@ def main(argv: list[str] | None = None) -> int:
             print("    " + result.tail.replace("\n", "\n    "), flush=True)
     if args.json:
         args.json.write_text(json.dumps([asdict(r) for r in results], indent=2) + "\n")
+    if not results:
+        print("games-launch-smoke: no games were checked", file=sys.stderr)
+        return 1
     failed = [r for r in results if not r.started
               or (args.require_clean_quit and not (r.clean and r.restored_screen))]
     return 1 if failed else 0

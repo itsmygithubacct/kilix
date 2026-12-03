@@ -103,3 +103,63 @@ alternate screen or keyboard flags set. It uses the current profile; set
 `GPU_TERMINAL_HOME` and the XDG directories to check a fresh one.
 `tests/test_games_launch_smoke.py` runs the check against stand-in games in
 CI.
+
+`--binary-dir DIR` runs `DIR/GAME` from `DIR` instead: the `bin/` wrappers
+of a WSL companion generation, built from the archives
+`windows/wsl/catalog_sources.materialize` extracts. With no games named, it
+checks every game in `DIR/../game-catalog.json`. A game named by its Kilix
+catalog id (a wrapper alias) gets that id's quit path.
+
+## Release checklist
+
+A Kilix release or release candidate is the Debian package built from a
+`rcN/X.Y.Z` (or release) commit: `debian/make-source.sh OUTDIR`, then
+`dpkg-buildpackage -b` in the tree it writes. Plebian-OS media and
+`kilix update` install that package from apt, so this is where the games
+gate sits. `make-source.sh` refuses to write the tree unless
+`scripts/release-gate.py verify --committed` accepts
+`release-artifacts/<debian version>/games-smoke.json`.
+
+1. Set the release version in `debian/changelog` and commit. Every later
+   change except under `release-artifacts/` needs a new smoke run.
+2. On that clean commit, with `third_party/kilix-content` at its pin, and
+   outside a Kilix tab (a plain tmux session or a pty is enough):
+
+   ```sh
+   python3 scripts/release-gate.py run
+   ```
+
+   This is `scripts/games-launch-smoke.py --setup --seconds 8
+   --reply-delay-ms 1500 --require-clean-quit` over every git game in the
+   pinned catalog, through `kilix games play` with the current profile. Each
+   installed checkout must be at its catalog pin. Then it builds every WSL
+   companion game from its verified archives (`windows/wsl/catalog_sources`
+   and `setup.build_games`, cached under `~/.cache/kilix-release-gate`) and
+   runs the same check on them with `--binary-dir` and a throwaway HOME. It
+   writes the report and exits non-zero if any game failed.
+3. Commit the report: `git add release-artifacts && git commit`. That commit
+   is the release commit; tag or branch it.
+4. Build: `debian/make-source.sh OUT && (cd OUT/kilix-<version> &&
+   dpkg-buildpackage -b)`. The tree's `debian/games-gate` records the report
+   and its sha256. Publish the report with the release notes.
+
+`verify` accepts a report only if it passed, finished within 14 days
+(`--max-age-days`), used at least 8 seconds and a 1500 ms late graphics
+answer, and was made on this source. That means the same Kilix commit, or
+one whose only later changes are under `release-artifacts/`. It also means
+the same kilix-content commit and catalog bytes and the same WSL source pins.
+Every catalog game must be listed at its pin, and each must have started,
+quit with status 0 on a key and restored the terminal. `--no-wsl` (on both
+`run` and `verify`) leaves out the WSL half; a release report includes it.
+
+A development package of an `UNRELEASED` version that is not a bare release
+or RC version (for example `0.2.4~rc2+nvr1`) may be built with
+`KILIX_GAMES_GATE=skip`. Its tree then records `skipped` in
+`debian/games-gate`. `make-source.sh` refuses the skip for `X.Y.Z`,
+`X.Y.Z~rcN` and any version with a distribution other than `UNRELEASED`.
+
+The Windows preview's release path is the `windows-v*` tag workflow. Its
+`games` job installs the companion built from the same pinned archives and
+runs the smoke check on every game with `--binary-dir`. The native package
+and draft-release jobs need that job, and the report is kept as the
+`kilix-games-smoke-<sha>` workflow artifact.

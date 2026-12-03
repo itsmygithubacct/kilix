@@ -154,6 +154,34 @@ class SmokeVerdictTests(unittest.TestCase):
         self.assertIn("no quit key ended it", result.note)
         self.assertIsNotNone(result.exit_status)
 
+    def test_binary_dir_runs_a_wsl_generation_by_name_and_alias(self):
+        # A companion generation: bin/ wrappers beside game-catalog.json.
+        generation = Path(self.temp.name) / "generation"
+        bindir = generation / "bin"
+        bindir.mkdir(parents=True)
+        (generation / "game-catalog.json").write_text(
+            '[{"name": "kilix-lander", "aliases": ["terminal-lander"]},'
+            ' {"name": "broken", "aliases": []}]')
+        for name, mode in (("kilix-lander", "good"), ("broken", "exit-early")):
+            wrapper = bindir / name
+            wrapper.write_text(f"#!/bin/sh\nexec {sys.executable} {self.game} {mode}\n")
+            wrapper.chmod(0o755)
+        (bindir / "terminal-lander").symlink_to("kilix-lander")
+        output = Path(self.temp.name) / "out.json"
+        status = smoke.main(["--binary-dir", str(bindir), "--seconds", "1.5", "--json", str(output)])
+        results = {r["game"]: r for r in __import__("json").loads(output.read_text())}
+        self.assertEqual(status, 1)
+        self.assertTrue(results["kilix-lander"]["clean"])
+        self.assertTrue(results["broken"]["early_exit"])
+        self.assertEqual(results["kilix-lander"]["via"], "binary-dir")
+        # Named by its catalog id (an alias), with that id's quit path first.
+        self.assertEqual(smoke.quit_keys_for("kilix-lander", ("kilix-lander", "terminal-lander")),
+                         smoke.QUIT_KEYS["terminal-lander"] + smoke.DEFAULT_QUIT_KEYS)
+        status = smoke.main(["--binary-dir", str(bindir), "--seconds", "1.5",
+                             "--require-clean-quit", "terminal-lander"])
+        self.assertEqual(status, 0)
+        self.assertEqual(smoke.main(["--binary-dir", str(bindir), "missing"]), 1)
+
     def test_launch_environment_never_reaches_a_kilix_tab(self):
         old = dict(os.environ)
         os.environ.update(KITTY_LISTEN_ON="unix:@x", KITTY_WINDOW_ID="3", TMUX="/t,1,2")
