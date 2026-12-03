@@ -127,7 +127,8 @@ def daemon_threads(ralph, socket=None):
 
 def process_cwd(pid):
     try:
-        return os.readlink(f"/proc/{pid}/cwd")
+        from kilix_sdk import hostproc
+        return None if pid is None else hostproc.cwd(pid)
     except OSError:
         return None
 

@@ -76,6 +76,9 @@ def _libc():
             # int procctl(idtype_t, id_t, int, void *); id_t is 64 bits wide.
             libc.procctl.argtypes = [ctypes.c_int, ctypes.c_int64, ctypes.c_int, ctypes.c_void_p]
             libc.procctl.restype = ctypes.c_int
+            libc.sysctlbyname.argtypes = [ctypes.c_char_p, ctypes.c_void_p,
+                                          ctypes.POINTER(ctypes.c_size_t), ctypes.c_void_p, ctypes.c_size_t]
+            libc.sysctlbyname.restype = ctypes.c_int
         _libc_handle = libc
     return _libc_handle
 
@@ -152,19 +155,62 @@ def session_id(pid: int) -> int | None:
         return None
 
 
+def _sysctl_name(name: str) -> bytes | None:
+    """Read one sysctl node by name as bytes (FreeBSD); None when absent."""
+    libc = _libc()
+    size = ctypes.c_size_t(256)
+    buffer = ctypes.create_string_buffer(256)
+    if libc.sysctlbyname(name.encode(), buffer, ctypes.byref(size), None, 0) != 0:
+        return None
+    return buffer.raw[:size.value]
+
+
+def _boottime_micros() -> int | None:
+    raw = _sysctl_name("kern.boottime")
+    if raw is None or len(raw) != 16:
+        return None
+    seconds, micros = struct.unpack("qq", raw)
+    return seconds * 1_000_000 + micros
+
+
+def boot_id() -> str | None:
+    """This boot's identifier, as lowercase 8-4-4-4-12 text; None if unknown.
+
+    Linux: /proc/sys/kernel/random/boot_id. FreeBSD: the 16 random bytes of
+    kern.boot_id in the same form (kitty-pty-broker writes the same text).
+    """
+    if IS_FREEBSD:
+        raw = _sysctl_name("kern.boot_id")
+        if raw is None or len(raw) != 16:
+            return None
+        text = raw.hex()
+        return f"{text[:8]}-{text[8:12]}-{text[12:16]}-{text[16:20]}-{text[20:]}"
+    try:
+        with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as stream:
+            return stream.read(64).strip() or None
+    except OSError:
+        return None
+
+
 def start_ticks(pid: int) -> int | None:
     """Names one incarnation of PID: stable while it lives, new if PID is reused.
 
     None when PID is not running or is a zombie. Linux: the start time in clock
-    ticks (field 22 of /proc/PID/stat). FreeBSD: ki_start in microseconds.
+    ticks since boot (field 22 of /proc/PID/stat). FreeBSD: microseconds since
+    boot, ki_start less kern.boottime (the kernel adds boottime, which moves
+    when the clock is stepped); kitty-pty-broker reports the same value.
     Compare only values read on the same host.
     """
     if IS_FREEBSD:
         raw = _kinfo(pid)
         if raw is None or raw[_KI_STAT] == 5:
             return None
+        booted = _boottime_micros()
+        if booted is None:
+            return None
         seconds, micros = struct.unpack_from("qq", raw, _KI_START)
-        return seconds * 1_000_000 + micros
+        start = seconds * 1_000_000 + micros
+        return start - booted if start >= booted else None
     fields = _linux_stat_fields(pid)
     if not fields or fields[0] in {"Z", "X"} or len(fields) < 20:
         return None
@@ -201,6 +247,25 @@ def executable(pid: int) -> str | None:
         except OSError:
             return None
 
+
+# struct kinfo_file (sys/user.h): kern.proc.cwd returns one, kf_path last.
+_KINFO_FILE_SIZE = 1392
+_KF_PATH_OFFSET = _KINFO_FILE_SIZE - 1024
+
+
+def cwd(pid: int) -> str | None:
+    """PID's working directory, or None when it cannot be read."""
+    if IS_FREEBSD:
+        raw = _sysctl([_CTL_KERN, _KERN_PROC, _KERN_PROC_CWD, int(pid)])
+        if not raw or len(raw) != _KINFO_FILE_SIZE or \
+                int.from_bytes(raw[:4], sys.byteorder) != _KINFO_FILE_SIZE:
+            return None
+        path = raw[_KF_PATH_OFFSET:].split(b"\0", 1)[0]
+        return os.fsdecode(path) if path else None
+    try:
+        return os.readlink(f"/proc/{int(pid)}/cwd")
+    except (OSError, TypeError, ValueError):
+        return None
 
 def _nul_list(raw: bytes | None) -> list[bytes] | None:
     if raw is None:

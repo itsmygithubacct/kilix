@@ -305,6 +305,22 @@ def save_phase(store, record, phase, **fields):
 def process_absent(pid, ticks):
     if type(pid) is not int or pid <= 0 or type(ticks) is not int or ticks < 0:
         return False
+    if not sys.platform.startswith("linux"):
+        # FreeBSD has no /proc: the kernel's process table, in the broker's units.
+        from kilix_sdk import hostproc
+        state = hostproc.process_state(pid)
+        if state is None:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
+            except OSError:
+                return False
+            return False
+        if state == "Z":
+            return True
+        current = hostproc.start_ticks(pid)
+        return current is not None and current != ticks
     try:
         with open(f"/proc/{pid}/stat", encoding="ascii") as stream:
             fields = stream.read(4096).rsplit(")", 1)[1].split()
@@ -316,11 +332,17 @@ def process_absent(pid, ticks):
 
 
 def verify_absence(binding):
-    try:
-        with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as stream:
-            boot = stream.read(64).strip()
-    except OSError:
-        return False
+    if sys.platform.startswith("linux"):
+        try:
+            with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as stream:
+                boot = stream.read(64).strip()
+        except OSError:
+            return False
+    else:
+        from kilix_sdk import hostproc
+        boot = hostproc.boot_id()
+        if boot is None:
+            return False
     if not isinstance(binding.get("boot_id"), str):
         return False
     if boot != binding["boot_id"]:

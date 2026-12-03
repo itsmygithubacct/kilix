@@ -86,6 +86,22 @@ class ProcessFacts(unittest.TestCase):
             other.kill()
             other.wait()
 
+    def test_start_ticks_count_from_boot(self):
+        # Since boot on both hosts (Linux clock ticks, FreeBSD microseconds),
+        # never wall-clock time, which a clock step would move under a live
+        # process: kitty-pty-broker and the selector compare these values.
+        per_second = os.sysconf("SC_CLK_TCK") if hostproc.IS_LINUX else 1_000_000
+        uptime = time.clock_gettime(getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC))
+        ticks = hostproc.start_ticks(self.child.pid)
+        self.assertIsNotNone(ticks)
+        self.assertLessEqual(ticks / per_second, uptime + 1)
+        self.assertGreater(ticks, 0)
+
+    def test_boot_id_names_this_boot(self):
+        first = hostproc.boot_id()
+        self.assertRegex(first or "", r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+        self.assertEqual(hostproc.boot_id(), first)
+
     def test_dead_and_zombie_processes_have_no_token(self):
         pid = self.child.pid
         os.kill(pid, signal.SIGKILL)
