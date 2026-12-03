@@ -65,12 +65,24 @@ CELL_W, CELL_H = 10, 20
 DEFAULT_QUIT_KEYS = ("q", "q", "y", "esc", "ctrl-c")
 # Games that quit only from a menu: the keys that reach and accept "Quit".
 # The defaults are still tried after these.
+# (The quit paths verified for the 0.2.4 launch fixes.)
 QUIT_KEYS: dict[str, tuple[str, ...]] = {
-    # Esc opens the pause menu on the title; its fourth row is Quit.
-    "pleb-tower": ("esc", "s", "s", "s", "enter"),
+    "kilix-pong": ("esc", "enter"),
+    "kitty-brokeout": ("esc", "enter"),
+    "bashed-earth": ("esc", "enter"),
+    "joustix": ("esc", "enter"),
+    "terminal-lander": ("esc", "enter"),
+    "tictactoe-gfx": ("esc", "enter", "up", "enter"),
+    "kilix-hangman": ("ctrl-q", "up", "enter"),
+    "screemage-nukem-dingie-gerbils": ("q", "left", "enter"),
+    "chumrunner": ("esc", "left", "enter"),
+    # Esc opens the pause menu on the title; its fourth row is Exit game.
+    "pleb-tower": ("esc", "down", "down", "down", "enter"),
 }
 
-_KEY_CODES = {"esc": 27, "enter": 13, "ctrl-c": 99}
+_KEY_CODES = {"esc": 27, "enter": 13, "ctrl-c": 99, "ctrl-q": 113}
+_LEGACY = {"esc": b"\x1b", "enter": b"\r", "ctrl-c": b"\x03", "ctrl-q": b"\x11"}
+_ARROWS = {"up": b"A", "down": b"B", "right": b"C", "left": b"D"}
 _APC = re.compile(rb"\x1b_G([^;\x1b]*)(?:;([^\x1b]*))?\x1b\\")
 _CSI = re.compile(rb"\x1b\[([?>=<]?)([0-9;:$]*)([ -/]*)([@-~])")
 _OSC = re.compile(rb"\x1b\]([0-9]+);([^\x07\x1b]*)(?:\x07|\x1b\\)")
@@ -82,8 +94,13 @@ _VISIBLE = re.compile(rb"[\x21-\x7e\xc2-\xf4]")
 class FakeKittyTerminal:
     """The terminal side of a pty: answers the queries Kitty would answer."""
 
-    def __init__(self, master: int):
+    def __init__(self, master: int, *, first_graphics_delay: float = 0.0):
         self.master = master
+        # Replies wait in order, as a real terminal answers them; the first
+        # graphics answer (and so everything after it) can be held back to
+        # reproduce a slow terminal.
+        self.queue: list[tuple[float, bytes]] = []
+        self.first_graphics_delay = first_graphics_delay
         self.pending = b""
         self.keyboard_stack: list[int] = [0]
         self.images = 0
@@ -99,11 +116,21 @@ class FakeKittyTerminal:
     def drew(self) -> bool:
         return self.images > 0 or self.visible >= 200
 
-    def reply(self, data: bytes) -> None:
-        try:
-            os.write(self.master, data)
-        except OSError:
-            pass
+    def reply(self, data: bytes, delay: float = 0.0) -> None:
+        due = time.monotonic() + delay
+        if self.queue:
+            due = max(due, self.queue[-1][0])
+        self.queue.append((due, data))
+        self.flush()
+
+    def flush(self) -> None:
+        now = time.monotonic()
+        while self.queue and self.queue[0][0] <= now:
+            _, data = self.queue.pop(0)
+            try:
+                os.write(self.master, data)
+            except OSError:
+                pass
 
     def feed(self, data: bytes) -> None:
         self.output += data
@@ -186,7 +213,8 @@ class FakeKittyTerminal:
         if action == b"q":
             if image:
                 answer = b"OK" if medium == b"d" else b"EINVAL:unsupported medium"
-                self.reply(b"\x1b_Gi=" + image + b";" + answer + b"\x1b\\")
+                delay, self.first_graphics_delay = self.first_graphics_delay, 0.0
+                self.reply(b"\x1b_Gi=" + image + b";" + answer + b"\x1b\\", delay)
             return
         if action in (b"T", b"t", b"f", b"p"):
             if action != b"p":
@@ -243,9 +271,15 @@ class FakeKittyTerminal:
 
     def key(self, name: str, *, release: bool = True) -> bytes:
         flags = self.keyboard_flags
+        if name in _ARROWS:
+            final = _ARROWS[name]
+            if flags & 2 and release:
+                return b"\x1b[" + final + b"\x1b[1;1:3" + final
+            return b"\x1b[" + final
         if name in _KEY_CODES:
-            code, mods = _KEY_CODES[name], (5 if name == "ctrl-c" else 1)
-            legacy = {"esc": b"\x1b", "enter": b"\r", "ctrl-c": b"\x03"}[name]
+            code = _KEY_CODES[name]
+            mods = 5 if name.startswith("ctrl-") else 1
+            legacy = _LEGACY[name]
             escaped = flags & 1 and name != "enter" or flags & 8
         else:
             code, mods, legacy = ord(name), 1, name.encode()
@@ -289,6 +323,7 @@ def _pump(terminal: FakeKittyTerminal, master: int, seconds: float, pid: int) ->
         if done:
             _drain(terminal, master)
             return os.waitstatus_to_exitcode(status)
+        terminal.flush()
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return None
@@ -328,7 +363,8 @@ def _readable_tail(output: bytes) -> str:
 
 
 def smoke(game: str, argv: list[str], *, cwd: str | None, env: dict[str, str],
-          seconds: float, quit_keys: tuple[str, ...], via: str) -> Result:
+          seconds: float, quit_keys: tuple[str, ...], via: str,
+          reply_delay: float = 0.0) -> Result:
     result = Result(game=game, via=via, argv=list(argv))
     started_at = time.monotonic()
     pid, master = pty.fork()
@@ -341,7 +377,7 @@ def smoke(game: str, argv: list[str], *, cwd: str | None, env: dict[str, str],
         except BaseException as exc:  # noqa: BLE001 - report and leave the child
             os.write(2, f"games-launch-smoke: cannot start {argv[0]}: {exc}\n".encode())
         os._exit(127)
-    terminal = FakeKittyTerminal(master)
+    terminal = FakeKittyTerminal(master, first_graphics_delay=reply_delay)
     try:
         status = _pump(terminal, master, seconds, pid)
         result.drew, result.images = terminal.drew, terminal.images
@@ -439,6 +475,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--quit-keys", default="",
                         help="comma-separated keys to try (q, esc, y, enter, ctrl-c, ...)")
     parser.add_argument("--require-clean-quit", action="store_true")
+    parser.add_argument("--reply-delay-ms", type=int, default=0,
+                        help="hold the first graphics answer back this long, like a "
+                             "terminal tab that is still opening")
     parser.add_argument("--json", type=Path, help="write the results here")
     args = parser.parse_args(argv)
 
@@ -469,7 +508,8 @@ def main(argv: list[str] | None = None) -> int:
         keys = tuple(k for k in args.quit_keys.split(",") if k) or \
             QUIT_KEYS.get(game, ()) + DEFAULT_QUIT_KEYS
         result = smoke(game, command, cwd=cwd, env=env, seconds=args.seconds,
-                       quit_keys=keys, via=args.via)
+                       quit_keys=keys, via=args.via,
+                       reply_delay=args.reply_delay_ms / 1000)
         results.append(result)
         verdict = "STARTED" if result.started else "FAILED"
         quit_text = (f"quit with {result.quit_key!r} -> {result.exit_status}" if result.quit_key

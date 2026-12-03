@@ -84,6 +84,14 @@ class FakeTerminalTests(unittest.TestCase):
         terminal.feed(b"\x1b[<u\x1b[<u")
         self.assertEqual(terminal.keyboard_flags, 0)
 
+    def test_arrows_and_control_keys(self):
+        terminal = smoke.FakeKittyTerminal(-1)
+        self.assertEqual(terminal.key("up"), b"\x1b[A")
+        self.assertEqual(terminal.key("ctrl-q"), b"\x11")
+        terminal.feed(b"\x1b[>3u")
+        self.assertEqual(terminal.key("left"), b"\x1b[D\x1b[1;1:3D")
+        self.assertEqual(terminal.key("ctrl-q"), b"\x1b[113;5u\x1b[113;5:3u")
+
     def test_split_sequences_and_text_are_counted(self):
         terminal = smoke.FakeKittyTerminal(-1)
         terminal.feed(b"\x1b_Ga=T,f=24,i=1,q=2;AA")
@@ -116,6 +124,16 @@ class SmokeVerdictTests(unittest.TestCase):
         self.assertEqual(result.exit_status, 0)
         self.assertTrue(result.clean)
         self.assertTrue(result.restored_screen)
+
+    def test_a_late_graphics_answer_reproduces_a_slow_tab(self):
+        # The stand-in waits 2 s for the answer, like a probe with too short
+        # a window; a 3 s delay must make it give up, as the real games did.
+        result = smoke.smoke("fixture", [sys.executable, str(self.game), "good"],
+                             cwd=self.temp.name, env=self.env, seconds=4,
+                             quit_keys=("q",), via="binary", reply_delay=3.0)
+        self.assertFalse(result.started)
+        self.assertTrue(result.early_exit)
+        self.assertIn("Kitty-graphics terminal", result.tail)
 
     def test_a_game_that_exits_before_its_title_fails(self):
         result = self.run_game("exit-early")
