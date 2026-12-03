@@ -13,6 +13,9 @@ import sys
 from collections.abc import Mapping
 
 _PROC = Path('/proc')
+#: The ancestry walk reads Linux /proc. Elsewhere require_pane_local keeps the
+#: transport's existing behavior; tests that feed a synthetic /proc tree set this.
+_ANCESTRY = sys.platform.startswith('linux')
 _MAX_ANCESTORS = 64
 
 
@@ -111,7 +114,7 @@ def require_pane_local(environment: Mapping[str, str] | None = None) -> None:
     a malicious same-user process. Linux ancestry that cannot be checked is
     refused too. Non-Linux platforms retain their existing transport behavior.
     """
-    if not sys.platform.startswith('linux'):
+    if not _ANCESTRY:
         return
     env = os.environ if environment is None else environment
     executable = env.get('KITTY_PTY_BROKER_EXECUTABLE', '')

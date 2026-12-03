@@ -321,13 +321,28 @@ advance_existing_checkout() {
 import ctypes
 import os
 import sys
+import errno
+import shlex
 library = ctypes.CDLL(None, use_errno=True)
-rename = library.renameat2
-rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
-                   ctypes.c_char_p, ctypes.c_uint]
-rename.restype = ctypes.c_int
-if rename(-100, os.fsencode(sys.argv[1]), -100, os.fsencode(sys.argv[2]), 2):
-    error = ctypes.get_errno()
+rename = getattr(library, "renameat2", None)
+error = errno.ENOSYS
+if rename is not None:
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
+                       ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    error = 0
+    if rename(-100, os.fsencode(sys.argv[1]), -100, os.fsencode(sys.argv[2]), 2):
+        error = ctypes.get_errno()
+if error in (errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP) and not sys.platform.startswith("linux"):
+    # FreeBSD has no RENAME_EXCHANGE; the installed checkout is never replaced non-atomically.
+    print(f"cannot replace {sys.argv[2]} atomically: this host has no atomic directory "
+          "exchange (RENAME_EXCHANGE; FreeBSD has none), and an installed checkout is never "
+          "replaced non-atomically. Nothing was changed.\n"
+          "To update it, move the installed checkout aside, then run the same install again:\n"
+          f"  mv {shlex.quote(sys.argv[2])} {shlex.quote(sys.argv[2] + '.set-aside')}\n"
+          "The old checkout is kept, not deleted.", file=sys.stderr)
+    raise SystemExit(1)
+if error:
     raise OSError(error, os.strerror(error))
 EXCHANGE
     )
