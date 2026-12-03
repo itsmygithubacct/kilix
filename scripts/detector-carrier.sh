@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # Detector-specific use of Content's verified, offline Git transport.
 
+# kilix_realpath_m comes from portable.sh, next to this file; the installers
+# have it already, but this file is also sourced on its own. Located without
+# dirname(1): callers may run this on a bare PATH.
+if ! declare -F kilix_realpath_m >/dev/null; then
+  case "${BASH_SOURCE[0]}" in */*) . "${BASH_SOURCE[0]%/*}/portable.sh" ;; *) . ./portable.sh ;; esac
+fi
+
 detector_carrier_cleanup() {
   if [ -n "${_detector_carrier_tmp:-}" ]; then
     if [ "${_detector_carrier_cleanup_uncertain:-0}" = 1 ] \
