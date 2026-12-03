@@ -770,6 +770,18 @@ class VoiceCliTests(unittest.TestCase):
         self.assertEqual(packets, [b""])
         self.assertIn("too large for one local control packet", refused.stderr)
 
+        # Exactly one unaided record is announced too: where that is the receive
+        # space (FreeBSD) the daemon cannot tell it from a cut record.
+        _probe, packets, _handshakes = exchange("a" * 1000, reply=True)
+        text = "a" * (1000 + 64 * 1024 - len(packets[0]))
+        boundary, packets, handshakes = exchange(text, reply=True)
+        self.assertEqual(boundary.returncode, 0, boundary.stderr)
+        self.assertEqual(len(packets[0]), 64 * 1024)
+        self.assertEqual(handshakes, [{"op": "ready", "id": "", "v": "1.3",
+                                       "bytes": 64 * 1024}])
+        _below, packets, handshakes = exchange(text[1:], reply=True)
+        self.assertEqual((len(packets[0]), handshakes), (64 * 1024 - 1, []))
+
     @unittest.skipUnless(sys.platform.startswith("linux"),
                          "a daemon older than voice protocol 1.3 only ran on Linux")
     def test_speak_falls_back_to_one_record_for_a_daemon_without_ready(self):

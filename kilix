@@ -2523,9 +2523,11 @@ SPAWN = os.environ.get("KILIX_VOICE_SPAWN") == "1"
 REPLY_TIMEOUT = 5.0
 SPAWN_TIMEOUT = 8.0
 MAX_REQUEST_BYTES = 192 * 1024
-# kilix-voice protocol 1.3: a request over one unaided local record (64 KiB,
-# FreeBSD's SOCK_SEQPACKET receive space) is announced with a `ready` record so
-# the daemon can make room on this connection before it is sent.
+# kilix-voice protocol 1.3: a request of one unaided local record (64 KiB,
+# FreeBSD's SOCK_SEQPACKET receive space) or more is announced with a `ready`
+# record so the daemon can make room on this connection before it is sent. A
+# record that fills the receive space may have been cut, so the daemon refuses
+# one of exactly that size unannounced.
 UNAIDED_RECORD_BYTES = 64 * 1024
 # A recognizer should never emit these, but stdout here is usually a live pane,
 # so a transcript is injected text like any other. Newlines survive because the
@@ -2649,7 +2651,7 @@ def request(client, message, signals=None, announced=True):
             "the voice request is too large for one local control packet "
             "(%d bytes; limit %d). Read a smaller extent or shorter text."
             % (len(payload), MAX_REQUEST_BYTES))
-    if announced and len(payload) > UNAIDED_RECORD_BYTES:
+    if announced and len(payload) >= UNAIDED_RECORD_BYTES:
         announce(client, len(payload))
     try:
         # One request is one record. sendall() would split a short write into
