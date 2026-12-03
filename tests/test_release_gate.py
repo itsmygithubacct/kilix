@@ -6,17 +6,17 @@ disposable superproject with a kilix-content submodule. No game is started.
 """
 from __future__ import annotations
 
-import copy
 import datetime as dt
 import importlib.util
 import json
-import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from _env_support import sandbox_env
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("release_gate", ROOT / "scripts" / "release-gate.py")
@@ -261,7 +261,7 @@ class SourceFixtureTests(unittest.TestCase):
         shutil.rmtree(out, ignore_errors=True)
         return subprocess.run(["bash", str(self.repo / "debian/make-source.sh"), str(out)],
                               capture_output=True, text=True,
-                              env=dict(os.environ, **env)), out
+                              env=sandbox_env(**env)), out
 
     def test_identity_reads_the_pinned_catalog_and_the_wsl_mapping(self):
         ident = gate.source_identity(self.repo)

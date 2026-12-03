@@ -14,6 +14,9 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
+
+from _env_support import sandbox_env
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location(
@@ -107,7 +110,7 @@ class SmokeVerdictTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.game = Path(self.temp.name) / "game.py"
         self.game.write_text(GAME)
-        self.env = dict(os.environ, TERM="xterm-kitty")
+        self.env = sandbox_env(TERM="xterm-kitty")
 
     def tearDown(self):
         self.temp.cleanup()
@@ -201,13 +204,9 @@ class SmokeVerdictTests(unittest.TestCase):
         self.assertEqual(smoke.main(["--binary-dir", str(bindir), "missing"]), 1)
 
     def test_launch_environment_never_reaches_a_kilix_tab(self):
-        old = dict(os.environ)
-        os.environ.update(KITTY_LISTEN_ON="unix:@x", KITTY_WINDOW_ID="3", TMUX="/t,1,2")
-        try:
+        with mock.patch.dict(os.environ, KITTY_LISTEN_ON="unix:@x", KITTY_WINDOW_ID="3",
+                             TMUX="/t,1,2"):
             env = smoke.launch_environment()
-        finally:
-            os.environ.clear()
-            os.environ.update(old)
         self.assertNotIn("KITTY_LISTEN_ON", env)
         self.assertNotIn("KITTY_WINDOW_ID", env)
         self.assertEqual(env["TERM"], "xterm-kitty")
