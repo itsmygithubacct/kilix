@@ -154,6 +154,24 @@ class SmokeVerdictTests(unittest.TestCase):
         self.assertIn("no quit key ended it", result.note)
         self.assertIsNotNone(result.exit_status)
 
+    def test_a_small_text_menu_on_the_alternate_screen_counts_as_drawn(self):
+        menu = Path(self.temp.name) / "menu.py"
+        menu.write_text(textwrap.dedent(r'''
+            import os, select, sys, tty
+            tty.setraw(0)
+            text = sys.argv[1]
+            os.write(1, b"\x1b[?1049h\x1b[2J" + text.encode())
+            while os.read(0, 16) != b"q":
+                pass
+            os.write(1, b"\x1b[?1049l")
+        '''))
+        for text, started in (("  PLAY  QUIT  " * 6, True), ("Loading", False)):
+            with self.subTest(text=text):
+                result = smoke.smoke("fixture", [sys.executable, str(menu), text],
+                                     cwd=self.temp.name, env=self.env, seconds=1.5,
+                                     quit_keys=("q",), via="binary")
+                self.assertEqual(result.started, started, result)
+
     def test_binary_dir_runs_a_wsl_generation_by_name_and_alias(self):
         # A companion generation: bin/ wrappers beside game-catalog.json.
         generation = Path(self.temp.name) / "generation"

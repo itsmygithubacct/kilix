@@ -15,7 +15,8 @@ Kitty-protocol terminal:
 * shared-memory frames are unlinked, as Kitty does after reading them.
 
 A game passes when it is still running after ``--seconds`` and has drawn
-(sent image data, or a screenful of text). Then the quit keys are sent one
+(sent image data, a screenful of text, or a small text menu on the
+alternate screen). Then the quit keys are sent one
 by one (encoded for whatever Kitty keyboard flags the game pushed) and the
 exit status is recorded: ``clean`` means it exited with status 0 on a key.
 
@@ -65,6 +66,7 @@ from pathlib import Path
 KILIX_HOME = Path(__file__).resolve().parents[1]
 
 ROWS, COLS = 50, 160
+SCREEN_GLYPHS, MENU_GLYPHS = 200, 40
 CELL_W, CELL_H = 10, 20
 # Tried in order until the game exits: q (a second q confirms where the
 # first one asks), y for "quit? y/n", Esc, then Ctrl+C.
@@ -120,7 +122,11 @@ class FakeKittyTerminal:
 
     @property
     def drew(self) -> bool:
-        return self.images > 0 or self.visible >= 200
+        # Image data, a screenful of text, or a small text menu on the
+        # alternate screen (a curses title such as tictactoe-tui's first-run
+        # PLAY/QUIT menu). A hung "Loading..." stays below MENU_GLYPHS.
+        return (self.images > 0 or self.visible >= SCREEN_GLYPHS
+                or self.alternate_screen and self.visible >= MENU_GLYPHS)
 
     def reply(self, data: bytes, delay: float = 0.0) -> None:
         due = time.monotonic() + delay
