@@ -1,0 +1,153 @@
+"""scripts/games-launch-smoke.py: its fake Kitty terminal and its verdicts.
+
+The real check runs every catalog game; these tests run small stand-in games
+that behave like the SDK ones (probe for graphics, push keyboard flags, draw,
+quit on a key) and like the failures the check exists to catch (exit before
+the title screen, never draw).
+"""
+from __future__ import annotations
+
+import importlib.util
+import os
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location(
+    "games_launch_smoke", ROOT / "scripts" / "games-launch-smoke.py")
+smoke = importlib.util.module_from_spec(_spec)
+sys.modules["games_launch_smoke"] = smoke
+_spec.loader.exec_module(smoke)
+
+GAME = textwrap.dedent(r'''
+    import os, select, sys, termios, tty, fcntl, struct
+    mode = sys.argv[1]
+    fd = sys.stdin.fileno()
+    tty.setraw(fd)
+    out = sys.stdout.buffer
+    def ask(query, until):
+        out.write(query); out.flush()
+        data = b""
+        while until not in data:
+            ready, _, _ = select.select([fd], [], [], 2)
+            if not ready:
+                return data
+            data += os.read(fd, 1024)
+        return data
+    if mode == "exit-early":
+        sys.stderr.write("cannot open physics profile\n")
+        sys.exit(1)
+    rows, cols, xpix, ypix = struct.unpack("HHHH", fcntl.ioctl(1, termios.TIOCGWINSZ, b"\0" * 8))
+    if xpix < 320 or ypix < 180:
+        sys.exit(3)
+    reply = ask(b"\x1b_Gi=31,a=q,t=d,f=24,s=1,v=1;AAAA\x1b\\\x1b[c", b"c")
+    if b"\x1b_Gi=31;OK" not in reply:
+        sys.stderr.write("needs an interactive Kitty-graphics terminal\n")
+        sys.exit(2)
+    flags = ask(b"\x1b[?u", b"u")
+    if b"\x1b[?0u" not in flags:
+        sys.exit(4)
+    out.write(b"\x1b[?1049h\x1b[>11u")
+    if mode != "blank":
+        out.write(b"\x1b_Ga=T,f=24,i=1,q=2,s=1,v=1;AAAA\x1b\\")
+    out.flush()
+    if mode == "ignore-keys":
+        while True:
+            select.select([], [], [], 1)
+    data = b""
+    while True:
+        select.select([fd], [], [])
+        data += os.read(fd, 64)
+        # flags 11 = disambiguate + event types + all keys as escapes
+        if b"\x1b[113u" in data or b"\x1b[113;1u" in data:
+            out.write(b"\x1b[<u\x1b[?1049l"); out.flush()
+            sys.exit(0)
+        if data == b"q":
+            sys.exit(5)   # a legacy byte means the encoding ignored our flags
+''')
+
+
+class FakeTerminalTests(unittest.TestCase):
+    def test_key_encoding_follows_pushed_flags(self):
+        terminal = smoke.FakeKittyTerminal(-1)
+        self.assertEqual(terminal.key("q"), b"q")
+        self.assertEqual(terminal.key("esc"), b"\x1b")
+        terminal.feed(b"\x1b[>1u")
+        self.assertEqual(terminal.key("q"), b"q")
+        self.assertEqual(terminal.key("esc"), b"\x1b[27u")
+        self.assertEqual(terminal.key("ctrl-c"), b"\x1b[99;5u")
+        terminal.feed(b"\x1b[>11u")
+        self.assertEqual(terminal.key("q"), b"\x1b[113u\x1b[113;1:3u")
+        terminal.feed(b"\x1b[<u\x1b[<u")
+        self.assertEqual(terminal.keyboard_flags, 0)
+
+    def test_split_sequences_and_text_are_counted(self):
+        terminal = smoke.FakeKittyTerminal(-1)
+        terminal.feed(b"\x1b_Ga=T,f=24,i=1,q=2;AA")
+        self.assertEqual(terminal.images, 0)
+        terminal.feed(b"AA\x1b\\hello")
+        self.assertEqual(terminal.images, 1)
+        self.assertEqual(terminal.visible, 5)
+        self.assertTrue(terminal.drew)
+
+
+class SmokeVerdictTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.game = Path(self.temp.name) / "game.py"
+        self.game.write_text(GAME)
+        self.env = dict(os.environ, TERM="xterm-kitty")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def run_game(self, mode, keys=("q",), seconds=1.5):
+        return smoke.smoke("fixture", [sys.executable, str(self.game), mode],
+                           cwd=self.temp.name, env=self.env, seconds=seconds,
+                           quit_keys=keys, via="binary")
+
+    def test_a_game_that_reaches_its_title_and_quits_is_clean(self):
+        result = self.run_game("good", keys=("esc", "q"))
+        self.assertTrue(result.started, result)
+        self.assertEqual(result.quit_key, "q")
+        self.assertEqual(result.exit_status, 0)
+        self.assertTrue(result.clean)
+        self.assertTrue(result.restored_screen)
+
+    def test_a_game_that_exits_before_its_title_fails(self):
+        result = self.run_game("exit-early")
+        self.assertFalse(result.started)
+        self.assertTrue(result.early_exit)
+        self.assertEqual(result.exit_status, 1)
+        self.assertIn("physics profile", result.tail)
+
+    def test_a_game_that_never_draws_fails(self):
+        result = self.run_game("blank")
+        self.assertFalse(result.started)
+        self.assertIn("drew nothing", result.note)
+
+    def test_a_game_that_ignores_quit_keys_is_terminated_and_reported(self):
+        result = self.run_game("ignore-keys", keys=("q",))
+        self.assertTrue(result.started)
+        self.assertFalse(result.clean)
+        self.assertIn("no quit key ended it", result.note)
+        self.assertIsNotNone(result.exit_status)
+
+    def test_launch_environment_never_reaches_a_kilix_tab(self):
+        old = dict(os.environ)
+        os.environ.update(KITTY_LISTEN_ON="unix:@x", KITTY_WINDOW_ID="3", TMUX="/t,1,2")
+        try:
+            env = smoke.launch_environment()
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
+        self.assertNotIn("KITTY_LISTEN_ON", env)
+        self.assertNotIn("KITTY_WINDOW_ID", env)
+        self.assertEqual(env["TERM"], "xterm-kitty")
+
+
+if __name__ == "__main__":
+    unittest.main()

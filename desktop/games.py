@@ -428,6 +428,12 @@ def _catalog_ready(content_id, cp=None):
     directory = os.path.expanduser(cp.get(content_id, "dir", fallback=""))
     if not directory:
         return None
+    # ensure() stores the executable's directory; for a binary below the
+    # checkout (kilix-games' "kilix-pong/kilix-pong") that is a subdirectory
+    # of the installation the Installer verifies, so step back up to it.
+    nested = os.path.dirname(spec.binary)
+    if nested and os.path.normpath(directory).endswith(os.sep + os.path.normpath(nested)):
+        directory = os.path.normpath(directory)[:-len(os.path.normpath(nested)) - 1]
     return kilix_content.Installer(_content_root(spec)).ready(
         spec, directory=directory)
 

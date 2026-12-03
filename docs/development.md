@@ -77,3 +77,29 @@ launcher so that an isolated interpreter remains usable at runtime.
 ├── LICENSE            # GPLv3 (kitty is GPLv3)
 └── .gitignore
 ```
+
+## Checking that catalog games start
+
+`kilix games play GAME --setup-only` proves that a game fetches and builds,
+not that it starts. Before pinning a game, run the launch smoke check:
+
+```sh
+python3 scripts/games-launch-smoke.py --setup            # every catalog game
+python3 scripts/games-launch-smoke.py kilix-pong pleb-tower --json result.json
+python3 scripts/games-launch-smoke.py --via binary       # installed binaries only
+```
+
+Each game runs through `kilix games play GAME` (or, with `--via binary`, as
+the installed executable from its own directory, as the launcher does) inside
+a pseudo-terminal that answers as a Kitty-protocol terminal: it has a pixel
+size and answers graphics, device-attribute, keyboard-flag, size and
+cursor queries. The check never opens a Kilix tab: it removes
+`KITTY_LISTEN_ON`, so the launcher boots each game in place. A game passes
+when it is still running after `--seconds` (default 6) and has drawn. The
+check then sends quit keys (`q`, `q`, `y`, Esc, Ctrl+C, or a game's own
+menu path) and reports the key and exit status; `--require-clean-quit`
+also fails games that do not exit with status 0 on a key or that leave the
+alternate screen or keyboard flags set. It uses the current profile; set
+`GPU_TERMINAL_HOME` and the XDG directories to check a fresh one.
+`tests/test_games_launch_smoke.py` runs the check against stand-in games in
+CI.

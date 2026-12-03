@@ -85,7 +85,7 @@ icons.get("lights", 32)
 
 # Super Kilix is a pinned native game whose executable lives at the repo root.
 assert "super-kilix" in games.GAMES
-assert games.GAMES["super-kilix"]["label"] == "Super Kilix"
+assert games.GAMES["super-kilix"]["label"] == "Super Kilix · The Driftway"
 assert games.GAMES["super-kilix"]["icon"] == "super-kilix"
 assert games.CONTENT_CATALOG.require("super-kilix").binary == "super-kilix"
 write("")
@@ -265,5 +265,44 @@ except SystemExit as e:
 # clean no-op exit, so no surface delegating "play <id> --setup-only" can die.
 sys.argv = ["games.py", "--setup-only", "minesweeper"]
 games.main()
+
+# ensure() stores a monorepo game's executable directory
+# (desktop-games/kilix-pong/kilix-pong); the readiness check must verify the
+# checkout above it, or every launch rebuilt nothing but re-ran the installer.
+_seen = []
+
+
+class _ReadyProbe:
+    def __init__(self, root, **_kwargs):
+        pass
+
+    def ready(self, spec, directory=None):
+        _seen.append(directory)
+        return None
+
+
+_real_installer = games.kilix_content.Installer
+games.kilix_content.Installer = _ReadyProbe
+try:
+    write("[kilix-pong]\ndir = /x/desktop-games/kilix-pong/kilix-pong\n"
+          "[pleb-tower]\ndir = /x/desktop-games/pleb-tower\n"
+          "[kilix-lights]\ndir = /x/desktop-games/kilix-lights/kilix-lights/bin/\n")
+    for _game in ("kilix-pong", "pleb-tower", "kilix-lights"):
+        games._catalog_ready(_game)
+finally:
+    games.kilix_content.Installer = _real_installer
+assert _seen == ["/x/desktop-games/kilix-pong", "/x/desktop-games/pleb-tower",
+                 "/x/desktop-games/kilix-lights"], _seen
+
+# A game installed by an earlier release from its old standalone repository
+# (0.2.4 moved Pong, Brokeout, Lights and others into kilix-games) is moved
+# aside by the shared installer instead of refused; the launcher uses the
+# installer's packaged list of those retired origins.
+_installer = games.kilix_content.Installer(os.path.join(tmp, "retired-root"))
+assert "https://github.com/itsmygithubacct/kilix-pong" in _installer.retired_origins["kilix-pong"][1]
+assert "https://github.com/itsmygithubacct/kilix-brokeout" in \
+    _installer.retired_origins["kitty-brokeout"][1]
+assert "https://github.com/itsmygithubacct/kilix-lights" in \
+    _installer.retired_origins["kilix-lights"][1]
 
 print("ok")

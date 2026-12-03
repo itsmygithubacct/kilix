@@ -1,0 +1,489 @@
+#!/usr/bin/env python3
+"""Launch smoke check for the catalog games: do they actually start?
+
+`kilix games play GAME --setup-only` proves a game fetches and builds. It
+does not prove the game starts: a game that builds but exits at once (a bad
+data path, a renderer it cannot open, a terminal probe that gives up) still
+passes setup. This check starts each game the way the launcher does and
+watches it for a few seconds inside a pseudo-terminal that answers like a
+Kitty-protocol terminal:
+
+* the pty has a pixel size, so games that need a pixel grid get one;
+* graphics queries (``a=q``), primary device attributes, the Kitty keyboard
+  flag query, window/cell size reports, cursor position, synchronized-output
+  mode, XTVERSION, colour and terminfo queries are answered as Kitty would;
+* shared-memory frames are unlinked, as Kitty does after reading them.
+
+A game passes when it is still running after ``--seconds`` and has drawn
+(sent image data, or a screenful of text). Then the quit keys are sent one
+by one (encoded for whatever Kitty keyboard flags the game pushed) and the
+exit status is recorded: ``clean`` means it exited with status 0 on a key.
+
+Two ways to start a game:
+
+``--via launcher`` (default)
+    runs ``kilix games play GAME`` itself, with ``KITTY_LISTEN_ON`` removed
+    so the launcher boots the game in place instead of opening a tab;
+``--via binary``
+    runs the installed executable from the selected profile directly, with
+    the launcher's working directory (the executable's directory).
+
+Neither opens a Kilix tab or window. ``--setup`` first runs
+``kilix games play GAME --setup-only`` (fetch and build if needed).
+
+Exit status: 0 when every selected game started (and, with
+``--require-clean-quit``, quit cleanly); 1 otherwise.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import errno
+import fcntl
+import json
+import os
+import pty
+import re
+import select
+import signal
+import struct
+import subprocess
+import sys
+import termios
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+# This checkout's launcher, whatever KILIX_HOME the calling shell exported
+# (the `kilix` script resets KILIX_HOME to its own directory too).
+KILIX_HOME = Path(__file__).resolve().parents[1]
+
+ROWS, COLS = 50, 160
+CELL_W, CELL_H = 10, 20
+# Tried in order until the game exits: q (a second q confirms where the
+# first one asks), y for "quit? y/n", Esc, then Ctrl+C.
+DEFAULT_QUIT_KEYS = ("q", "q", "y", "esc", "ctrl-c")
+# Games that quit only from a menu: the keys that reach and accept "Quit".
+# The defaults are still tried after these.
+QUIT_KEYS: dict[str, tuple[str, ...]] = {
+    # Esc opens the pause menu on the title; its fourth row is Quit.
+    "pleb-tower": ("esc", "s", "s", "s", "enter"),
+}
+
+_KEY_CODES = {"esc": 27, "enter": 13, "ctrl-c": 99}
+_APC = re.compile(rb"\x1b_G([^;\x1b]*)(?:;([^\x1b]*))?\x1b\\")
+_CSI = re.compile(rb"\x1b\[([?>=<]?)([0-9;:$]*)([ -/]*)([@-~])")
+_OSC = re.compile(rb"\x1b\]([0-9]+);([^\x07\x1b]*)(?:\x07|\x1b\\)")
+_DCS = re.compile(rb"\x1bP([^\x1b]*)\x1b\\")
+# A visible ASCII glyph or the lead byte of a UTF-8 one (block art, box rules).
+_VISIBLE = re.compile(rb"[\x21-\x7e\xc2-\xf4]")
+
+
+class FakeKittyTerminal:
+    """The terminal side of a pty: answers the queries Kitty would answer."""
+
+    def __init__(self, master: int):
+        self.master = master
+        self.pending = b""
+        self.keyboard_stack: list[int] = [0]
+        self.images = 0
+        self.visible = 0
+        self.alternate_screen = False
+        self.output = bytearray()
+
+    @property
+    def keyboard_flags(self) -> int:
+        return self.keyboard_stack[-1]
+
+    @property
+    def drew(self) -> bool:
+        return self.images > 0 or self.visible >= 200
+
+    def reply(self, data: bytes) -> None:
+        try:
+            os.write(self.master, data)
+        except OSError:
+            pass
+
+    def feed(self, data: bytes) -> None:
+        self.output += data
+        if len(self.output) > 65536:
+            del self.output[:-32768]
+        buffer = self.pending + data
+        consumed = 0
+        index = 0
+        while True:
+            start = buffer.find(b"\x1b", index)
+            if start < 0:
+                self.visible += len(_VISIBLE.findall(buffer[index:]))
+                consumed = len(buffer)
+                break
+            self.visible += len(_VISIBLE.findall(buffer[index:start]))
+            end = self._sequence(buffer, start)
+            if end is None:
+                # Incomplete sequence: keep it for the next read, but never
+                # let a runaway (unterminated) one grow without bound.
+                consumed = start if len(buffer) - start < 1 << 22 else len(buffer)
+                break
+            index = consumed = end
+        self.pending = buffer[consumed:]
+
+    def _sequence(self, buffer: bytes, start: int) -> int | None:
+        kind = buffer[start + 1:start + 2]
+        if not kind:
+            return None
+        if kind == b"_":
+            end = buffer.find(b"\x1b\\", start)
+            if end < 0:
+                return None
+            match = _APC.match(buffer, start, end + 2)
+            if match:
+                self._graphics(match.group(1), match.group(2) or b"")
+            return end + 2
+        if kind in (b"]", b"P"):
+            ends = [i for i in (buffer.find(b"\x07", start), buffer.find(b"\x1b\\", start + 1))
+                    if i >= 0]
+            if not ends:
+                return None
+            end = min(ends)
+            stop = end + (1 if buffer[end:end + 1] == b"\x07" else 2)
+            chunk = buffer[start:stop]
+            if kind == b"]":
+                match = _OSC.match(chunk)
+                if match and match.group(2) == b"?":
+                    self._osc_query(int(match.group(1)))
+            else:
+                match = _DCS.match(chunk)
+                if match and match.group(1).startswith(b"+q"):
+                    self.reply(b"\x1bP0+r\x1b\\")
+            return stop
+        if kind == b"[":
+            match = _CSI.match(buffer, start)
+            if not match:
+                tail = buffer[start + 2:]
+                return None if len(tail) < 64 and not re.search(rb"[@-~]", tail) else start + 2
+            self._csi(*match.groups())
+            return match.end()
+        return start + 2
+
+    def _graphics(self, control: bytes, payload: bytes) -> None:
+        params = {}
+        for item in control.split(b","):
+            key, _, value = item.partition(b"=")
+            params[key] = value
+        action = params.get(b"a", b"t")
+        image = params.get(b"i", b"")
+        quiet = params.get(b"q", b"0")
+        medium = params.get(b"t", b"d")
+        if medium == b"s" and payload and params.get(b"m", b"0") == b"0":
+            # Kitty unlinks a shared-memory frame once it has read it.
+            try:
+                name = base64.b64decode(payload).decode().lstrip("/")
+                if name and "/" not in name:
+                    os.unlink(os.path.join("/dev/shm", name))
+            except (ValueError, UnicodeError, OSError):
+                pass
+        if action == b"q":
+            if image:
+                answer = b"OK" if medium == b"d" else b"EINVAL:unsupported medium"
+                self.reply(b"\x1b_Gi=" + image + b";" + answer + b"\x1b\\")
+            return
+        if action in (b"T", b"t", b"f", b"p"):
+            if action != b"p":
+                self.images += 1
+            if image and quiet == b"0" and params.get(b"m", b"0") == b"0":
+                self.reply(b"\x1b_Gi=" + image + b";OK\x1b\\")
+
+    def _osc_query(self, number: int) -> None:
+        colours = {10: b"ffff/ffff/ffff", 11: b"0000/0000/0000", 12: b"ffff/ffff/ffff"}
+        if number in colours:
+            self.reply(b"\x1b]%d;rgb:%s\x1b\\" % (number, colours[number]))
+
+    def _csi(self, private: bytes, params: bytes, intermediate: bytes, final: bytes) -> None:
+        if final == b"c" and private in (b"", b"?") and params in (b"", b"0"):
+            self.reply(b"\x1b[?62;c")
+        elif final == b"c" and private == b">":
+            self.reply(b"\x1b[>1;4000;29c")
+        elif final == b"u" and private == b"?":
+            self.reply(b"\x1b[?%du" % self.keyboard_flags)
+        elif final == b"u" and private == b">":
+            self.keyboard_stack.append(int(params or b"0"))
+            del self.keyboard_stack[:-16]
+        elif final == b"u" and private == b"<":
+            for _ in range(int(params or b"1")):
+                if len(self.keyboard_stack) > 1:
+                    self.keyboard_stack.pop()
+        elif final == b"u" and private == b"=":
+            fields = (params.split(b";") + [b"1"])[:2]
+            flags, mode = int(fields[0] or b"0"), int(fields[1] or b"1")
+            current = self.keyboard_flags
+            self.keyboard_stack[-1] = (flags if mode == 1 else current | flags
+                                       if mode == 2 else current & ~flags)
+        elif final == b"t" and not private:
+            report = {b"14": b"\x1b[4;%d;%dt" % (ROWS * CELL_H, COLS * CELL_W),
+                      b"16": b"\x1b[6;%d;%dt" % (CELL_H, CELL_W),
+                      b"18": b"\x1b[8;%d;%dt" % (ROWS, COLS)}.get(params)
+            if report:
+                self.reply(report)
+        elif final == b"n" and not private and params == b"6":
+            self.reply(b"\x1b[1;1R")
+        elif final == b"n" and not private and params == b"5":
+            self.reply(b"\x1b[0n")
+        elif final == b"n" and private == b"?" and params == b"996":
+            self.reply(b"\x1b[?997;1n")
+        elif final == b"p" and intermediate == b"$" or params.endswith(b"$") and final == b"p":
+            mode = params.rstrip(b"$")
+            self.reply(b"\x1b[%s%s;%d$y" % (private, mode, 2 if mode in (b"2026", b"2027") else 0))
+        elif final == b"q" and private == b">":
+            self.reply(b"\x1bP>|kitty(0.40.0)\x1b\\")
+        elif final in (b"h", b"l") and private == b"?":
+            for mode in params.split(b";"):
+                if mode in (b"1049", b"47", b"1047"):
+                    self.alternate_screen = final == b"h"
+
+    def key(self, name: str, *, release: bool = True) -> bytes:
+        flags = self.keyboard_flags
+        if name in _KEY_CODES:
+            code, mods = _KEY_CODES[name], (5 if name == "ctrl-c" else 1)
+            legacy = {"esc": b"\x1b", "enter": b"\r", "ctrl-c": b"\x03"}[name]
+            escaped = flags & 1 and name != "enter" or flags & 8
+        else:
+            code, mods, legacy = ord(name), 1, name.encode()
+            escaped = flags & 8
+        if not escaped:
+            return legacy
+        press = b"\x1b[%du" % code if mods == 1 else b"\x1b[%d;%du" % (code, mods)
+        if flags & 2 and release:
+            return press + b"\x1b[%d;%d:3u" % (code, mods)
+        return press
+
+
+@dataclass
+class Result:
+    game: str
+    via: str
+    started: bool = False
+    drew: bool = False
+    images: int = 0
+    exit_status: int | None = None
+    early_exit: bool = False
+    quit_key: str = ""
+    clean: bool = False
+    restored_screen: bool = True
+    seconds: float = 0.0
+    note: str = ""
+    tail: str = ""
+    argv: list[str] = field(default_factory=list)
+
+
+def _set_size(fd: int) -> None:
+    fcntl.ioctl(fd, termios.TIOCSWINSZ,
+                struct.pack("HHHH", ROWS, COLS, COLS * CELL_W, ROWS * CELL_H))
+
+
+def _pump(terminal: FakeKittyTerminal, master: int, seconds: float, pid: int) -> int | None:
+    """Serve the terminal until ``seconds`` pass or the child exits."""
+    deadline = time.monotonic() + seconds
+    while True:
+        done, status = os.waitpid(pid, os.WNOHANG)
+        if done:
+            _drain(terminal, master)
+            return os.waitstatus_to_exitcode(status)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        ready, _, _ = select.select([master], [], [], min(remaining, 0.05))
+        if ready:
+            try:
+                data = os.read(master, 1 << 16)
+            except OSError as exc:
+                if exc.errno != errno.EIO:
+                    raise
+                data = b""
+            if data:
+                terminal.feed(data)
+            else:
+                time.sleep(0.02)
+
+
+def _drain(terminal: FakeKittyTerminal, master: int) -> None:
+    while True:
+        ready, _, _ = select.select([master], [], [], 0.05)
+        if not ready:
+            return
+        try:
+            data = os.read(master, 1 << 16)
+        except OSError:
+            return
+        if not data:
+            return
+        terminal.feed(data)
+
+
+def _readable_tail(output: bytes) -> str:
+    text = re.sub(rb"\x1b_G[^\x1b]*\x1b\\", b"", bytes(output[-16384:]))
+    text = re.sub(rb"\x1b\[[0-9;?<>=:$ ]*[@-~]|\x1b[\]P][^\x07\x1b]*(\x07|\x1b\\)|\x1b.", b"", text)
+    lines = [line.strip() for line in text.decode("utf-8", "replace").splitlines()]
+    return "\n".join(line for line in lines if line)[-600:]
+
+
+def smoke(game: str, argv: list[str], *, cwd: str | None, env: dict[str, str],
+          seconds: float, quit_keys: tuple[str, ...], via: str) -> Result:
+    result = Result(game=game, via=via, argv=list(argv))
+    started_at = time.monotonic()
+    pid, master = pty.fork()
+    if pid == 0:  # child: the pty is its controlling terminal
+        try:
+            _set_size(0)
+            if cwd:
+                os.chdir(cwd)
+            os.execvpe(argv[0], argv, env)
+        except BaseException as exc:  # noqa: BLE001 - report and leave the child
+            os.write(2, f"games-launch-smoke: cannot start {argv[0]}: {exc}\n".encode())
+        os._exit(127)
+    terminal = FakeKittyTerminal(master)
+    try:
+        status = _pump(terminal, master, seconds, pid)
+        result.drew, result.images = terminal.drew, terminal.images
+        if status is not None:
+            result.exit_status, result.early_exit = status, True
+            result.note = "exited before the title screen"
+            return result
+        result.started = terminal.drew
+        if not terminal.drew:
+            result.note = "still running but drew nothing"
+        for name in quit_keys:
+            terminal.reply(terminal.key(name))
+            status = _pump(terminal, master, 2.0, pid)
+            if status is not None:
+                result.exit_status, result.quit_key = status, name
+                result.clean = status == 0
+                break
+        else:
+            os.killpg(pid, signal.SIGTERM) if _same_group(pid) else os.kill(pid, signal.SIGTERM)
+            status = _pump(terminal, master, 5.0, pid)
+            if status is None:
+                os.kill(pid, signal.SIGKILL)
+                _, raw = os.waitpid(pid, 0)
+                status = os.waitstatus_to_exitcode(raw)
+            result.exit_status = status
+            result.note = (result.note + "; " if result.note else "") + \
+                "no quit key ended it (" + ", ".join(quit_keys) + "); terminated"
+        result.restored_screen = not terminal.alternate_screen and terminal.keyboard_flags == 0
+        if result.clean and not result.restored_screen:
+            result.note = (result.note + "; " if result.note else "") + \
+                "left the alternate screen or keyboard flags set"
+        return result
+    finally:
+        result.drew, result.images = terminal.drew, terminal.images
+        result.seconds = round(time.monotonic() - started_at, 2)
+        result.tail = _readable_tail(bytes(terminal.output))
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            pass
+        else:
+            try:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+            except OSError:
+                pass
+        os.close(master)
+
+
+def _same_group(pid: int) -> bool:
+    try:
+        return os.getpgid(pid) == pid
+    except OSError:
+        return False
+
+
+def catalog_games(kilix_home: Path) -> list[str]:
+    sys.path.insert(0, str(kilix_home / "config"))
+    from kilix_sdk import content  # noqa: PLC0415 - after the path is set
+
+    return [spec.content_id for spec in content.default_catalog()
+            if spec.kind == "game" and spec.source_type == "git"]
+
+
+def installed_binary(kilix_home: Path, game: str) -> str | None:
+    sys.path.insert(0, str(kilix_home / "desktop"))
+    sys.path.insert(0, str(kilix_home / "config"))
+    import games  # noqa: PLC0415 - the launcher's own module
+
+    # The launcher's own lookup: the configured installation, else the
+    # managed one below the profile's games directory.
+    spec = games.CONTENT_CATALOG.require(game)
+    return (games._catalog_ready(game)  # noqa: SLF001
+            or games.kilix_content.Installer(games._content_root(spec)).ready(spec))  # noqa: SLF001
+
+
+def launch_environment() -> dict[str, str]:
+    env = dict(os.environ)
+    # Without a remote-control socket the launcher boots in place; it never
+    # opens a tab from here.
+    for name in ("KITTY_LISTEN_ON", "KITTY_WINDOW_ID", "TMUX", "TMUX_PANE"):
+        env.pop(name, None)
+    env.update(TERM="xterm-kitty", COLORTERM="truecolor")
+    return env
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("games", nargs="*", help="catalog ids (default: every catalog game)")
+    parser.add_argument("--via", choices=("launcher", "binary"), default="launcher")
+    parser.add_argument("--setup", action="store_true",
+                        help="run `kilix games play GAME --setup-only` first")
+    parser.add_argument("--seconds", type=float, default=6.0,
+                        help="how long a game must keep running before it counts as started")
+    parser.add_argument("--quit-keys", default="",
+                        help="comma-separated keys to try (q, esc, y, enter, ctrl-c, ...)")
+    parser.add_argument("--require-clean-quit", action="store_true")
+    parser.add_argument("--json", type=Path, help="write the results here")
+    args = parser.parse_args(argv)
+
+    games = args.games or catalog_games(KILIX_HOME)
+    env = launch_environment()
+    env["KILIX_HOME"] = str(KILIX_HOME)
+    kilix = str(KILIX_HOME / "kilix")
+    results = []
+    for game in games:
+        if args.setup:
+            setup = subprocess.run([kilix, "games", "play", game, "--setup-only"], env=env,
+                                   stdin=subprocess.DEVNULL, capture_output=True, text=True)
+            if setup.returncode:
+                result = Result(game=game, via=args.via, exit_status=setup.returncode,
+                                note="setup failed", tail=(setup.stderr or setup.stdout)[-600:])
+                results.append(result)
+                print(f"{game:32} SETUP FAILED ({setup.returncode})", flush=True)
+                continue
+        if args.via == "launcher":
+            command, cwd = [kilix, "games", "play", game], None
+        else:
+            binary = installed_binary(KILIX_HOME, game)
+            if not binary:
+                results.append(Result(game=game, via=args.via, note="not installed"))
+                print(f"{game:32} NOT INSTALLED (run with --setup)", flush=True)
+                continue
+            command, cwd = [binary], os.path.dirname(binary)
+        keys = tuple(k for k in args.quit_keys.split(",") if k) or \
+            QUIT_KEYS.get(game, ()) + DEFAULT_QUIT_KEYS
+        result = smoke(game, command, cwd=cwd, env=env, seconds=args.seconds,
+                       quit_keys=keys, via=args.via)
+        results.append(result)
+        verdict = "STARTED" if result.started else "FAILED"
+        quit_text = (f"quit with {result.quit_key!r} -> {result.exit_status}" if result.quit_key
+                     else f"exit {result.exit_status}")
+        print(f"{game:32} {verdict:8} images={result.images:<5} {quit_text}"
+              + (f"  [{result.note}]" if result.note else ""), flush=True)
+        if not result.started and result.tail:
+            print("    " + result.tail.replace("\n", "\n    "), flush=True)
+    if args.json:
+        args.json.write_text(json.dumps([asdict(r) for r in results], indent=2) + "\n")
+    failed = [r for r in results if not r.started
+              or (args.require_clean_quit and not (r.clean and r.restored_screen))]
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
