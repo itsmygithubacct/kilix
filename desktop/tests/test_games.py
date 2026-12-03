@@ -281,18 +281,24 @@ class _ReadyProbe:
         return None
 
 
+_x = os.path.join(tmp, "x", "desktop-games")
+for _checkout in ("kilix-pong", "kilix-lights"):
+    os.makedirs(os.path.join(_x, _checkout, ".git"))
+# An earlier standalone Pong stored its own root; its parent is no checkout.
+os.makedirs(os.path.join(tmp, "old", "kilix-pong"))
 _real_installer = games.kilix_content.Installer
 games.kilix_content.Installer = _ReadyProbe
 try:
-    write("[kilix-pong]\ndir = /x/desktop-games/kilix-pong/kilix-pong\n"
-          "[pleb-tower]\ndir = /x/desktop-games/pleb-tower\n"
-          "[kilix-lights]\ndir = /x/desktop-games/kilix-lights/kilix-lights/bin/\n")
-    for _game in ("kilix-pong", "pleb-tower", "kilix-lights"):
+    for _game, _dir in (("kilix-pong", f"{_x}/kilix-pong/kilix-pong"),
+                        ("pleb-tower", f"{_x}/pleb-tower"),
+                        ("kilix-lights", f"{_x}/kilix-lights/kilix-lights/bin/"),
+                        ("kilix-pong", f"{tmp}/old/kilix-pong")):
+        write(f"[{_game}]\ndir = {_dir}\n")
         games._catalog_ready(_game)
 finally:
     games.kilix_content.Installer = _real_installer
-assert _seen == ["/x/desktop-games/kilix-pong", "/x/desktop-games/pleb-tower",
-                 "/x/desktop-games/kilix-lights"], _seen
+assert _seen == [f"{_x}/kilix-pong", f"{_x}/pleb-tower", f"{_x}/kilix-lights",
+                 f"{tmp}/old/kilix-pong"], _seen
 
 # A game installed by an earlier release from its old standalone repository
 # (0.2.4 moved Pong, Brokeout, Lights and others into kilix-games) is moved

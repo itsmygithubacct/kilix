@@ -431,9 +431,14 @@ def _catalog_ready(content_id, cp=None):
     # ensure() stores the executable's directory; for a binary below the
     # checkout (kilix-games' "kilix-pong/kilix-pong") that is a subdirectory
     # of the installation the Installer verifies, so step back up to it.
-    nested = os.path.dirname(spec.binary)
-    if nested and os.path.normpath(directory).endswith(os.sep + os.path.normpath(nested)):
-        directory = os.path.normpath(directory)[:-len(os.path.normpath(nested)) - 1]
+    # Only a Git checkout counts: an earlier standalone install stored its
+    # own root, whose parent is the games directory, not an installation.
+    nested = os.path.normpath(os.path.dirname(spec.binary))
+    directory = os.path.normpath(directory)
+    if nested != "." and directory.endswith(os.sep + nested):
+        checkout = directory[:-len(nested) - 1]
+        if os.path.lexists(os.path.join(checkout, ".git")):
+            directory = checkout
     return kilix_content.Installer(_content_root(spec)).ready(
         spec, directory=directory)
 
