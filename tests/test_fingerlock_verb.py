@@ -23,6 +23,8 @@ import unittest.mock
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from _env_support import SYSTEM_PATH  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 PATH = "/net/reactivated/Fprint/Device/0"
@@ -566,7 +568,7 @@ class CommandTests(unittest.TestCase):
             self.assertIn("deleted left-thumb; 1 finger(s) remain", out)
 
     def test_launcher_reaches_the_module(self):
-        env = {"HOME": tempfile.gettempdir(), "PATH": "/usr/bin:/bin", "TERM": "xterm", "KILIX_HOME": str(ROOT)}
+        env = {"HOME": tempfile.gettempdir(), "PATH": SYSTEM_PATH, "TERM": "xterm", "KILIX_HOME": str(ROOT)}
         result = subprocess.run([str(ROOT / "kilix"), "fingerlock", "--help"], stdin=subprocess.DEVNULL,
                                 capture_output=True, text=True, timeout=60, env=env)
         self.assertEqual(result.returncode, 0, result.stderr)

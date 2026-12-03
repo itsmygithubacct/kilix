@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "config"))
 
 from kilix_sdk import xapp  # noqa: E402
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from _env_support import SYSTEM_PATH  # noqa: E402
 
 
 class FakeStream:
@@ -343,8 +345,9 @@ class XAppSessionTests(unittest.TestCase):
         supervisor = FakeSupervisor()
         session = xapp.XAppSession("starter-policy", 640, 480, supervisor=supervisor)
         session.start_xvfb()
+        # PATH: the envelope runs a bare python3, which FreeBSD keeps in /usr/local/bin.
         inherited = {"DBUS_STARTER_ADDRESS": "unix:path=/old/starter",
-                     "DBUS_STARTER_BUS_TYPE": "session"}
+                     "DBUS_STARTER_BUS_TYPE": "session", "PATH": SYSTEM_PATH}
         code = ("import json,os;print(json.dumps([os.getenv(k) for k in "
                 "('DBUS_STARTER_ADDRESS','DBUS_STARTER_BUS_TYPE',"
                 "'DBUS_SESSION_BUS_ADDRESS','DBUS_SESSION_BUS_PID')]))")
@@ -397,7 +400,8 @@ class XAppSessionTests(unittest.TestCase):
                     "[[os.fsencode(a).hex() for a in sys.argv[1:]],"
                     "os.environb[b'KEY_\\xfd'].hex(),os.getcwdb().hex(),"
                     "os.environ['DBUS_SESSION_BUS_ADDRESS']]))")
-            with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
+            # PATH: the envelope runs a bare python3, which FreeBSD keeps in /usr/local/bin.
+            with mock.patch.dict(os.environ, {"PATH": SYSTEM_PATH}, clear=True), mock.patch.object(
                     xapp.shutil, "which", return_value="/usr/bin/dbus-daemon"):
                 session.launch_app([sys.executable, "-c", code, *arguments],
                                    env={raw_key: raw_value}, cwd=str(cwd),

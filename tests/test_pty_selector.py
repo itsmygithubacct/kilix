@@ -13,7 +13,7 @@ import time
 import unittest
 from unittest import mock
 
-from _env_support import sandbox_env
+from _env_support import GNU_MAKE, sandbox_env
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "config"))
@@ -43,7 +43,7 @@ class RecordingBroker(pty.Broker):
 class SelectorEnds(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        subprocess.run(["make", "-s", "-C", str(BROKER_ROOT)], check=True, timeout=60)
+        subprocess.run([GNU_MAKE, "-s", "-C", str(BROKER_ROOT)], check=True, timeout=60)
         spec = importlib.util.spec_from_file_location("broker_selector_support", BROKER_ROOT / "tests/test_selector.py")
         support = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(support)

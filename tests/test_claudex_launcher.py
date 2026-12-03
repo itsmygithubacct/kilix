@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from _env_support import sandbox_env
+from _env_support import SYSTEM_PATH, sandbox_env
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CLIENT = """#!/usr/bin/env python3
@@ -48,7 +48,7 @@ class ClaudexLauncherTests(unittest.TestCase):
         self.bin.mkdir()
         self.log = self.root / "calls.json"
         self.env = sandbox_env(
-            HOME=str(self.home), PATH=f"{self.bin}:/usr/bin:/bin",
+            HOME=str(self.home), PATH=f"{self.bin}:{SYSTEM_PATH}",
             KILIX_STORAGE_HOME=str(self.root / "storage"),
             KILIX_VOICE_PREFIX=str(self.root / "voice-prefix"),
             XDG_CONFIG_HOME=str(self.home / ".config"),

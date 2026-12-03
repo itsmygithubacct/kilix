@@ -11,7 +11,7 @@ import tempfile
 # The suite runs both as `discover -s tests` (bare module names) and as
 # `-m unittest tests.<module>` (package), so name this directory explicitly.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _env_support import SYSTEM_BASH, sandbox_env  # noqa: E402
+from _env_support import SYSTEM_BASH, SYSTEM_PYTHON, sandbox_env  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +40,7 @@ class QwenCpuRuntimeTests(unittest.TestCase):
                 installer.chmod(0o755)
             wrapper = root / "wrapper"
             wrapper.write_text('set -euo pipefail\n_kilix_voice_tool() { echo "$TOOL"; }\n'
+                               f'kilix_system_python() {{ echo {SYSTEM_PYTHON}; }}\n'
                                'case "$1" in\n' + dispatch + '\nesac\n')
             events = root / "events"
             env = sandbox_env(KILIX_HOME=str(root), TOOL=str(tool), EVENTS=str(events))

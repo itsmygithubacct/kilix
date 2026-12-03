@@ -1,5 +1,7 @@
 """Owned PTY user ingress plus real Linux sandbox/broker integration; no model."""
+import contextlib
 import fcntl
+import io
 import json
 import os
 from pathlib import Path
@@ -17,6 +19,8 @@ from unittest import mock
 
 import test_pty_selector as fixtures
 import kilix_pty_supervisor as supervisor
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from _env_support import SYSTEM_PYTHON  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,6 +30,17 @@ class SupervisorTests(unittest.TestCase):
     setUp = fixtures.SelectorEnds.setUp
     tearDown = fixtures.SelectorEnds.tearDown
 
+    def test_a_host_without_linux_namespaces_is_refused_before_any_selection(self):
+        out = io.StringIO()
+        with mock.patch.object(supervisor.sys, "platform", "freebsd15"), contextlib.redirect_stdout(out):
+            code = supervisor.main(["--broker", str(fixtures.BROKER), "--runtime", str(self.fx.runtime),
+                                    "--state", str(self.state), "--actor", str(self.fx.root / "actor.py")])
+        result = json.loads(out.getvalue())
+        self.assertEqual(code, 3)
+        self.assertEqual((result["result"], result["reason"], result["issued"]),
+                         ("refused", "platform_unsupported", False))
+        self.assertIn("Linux namespaces", result["error"])
+        self.assertNotIn("selection", result)  # the user was never asked
     def launch(self, actor, selector, *, lifetime=5, confirm=True, after_preview=None, revoke=False, revoke_after_request=False, via_launcher=False, read_only=False, model_channel=None, model_deadline=None, owned_panes=(), launch_env=None):
         script = self.fx.root / "actor.py"
         script.write_text(actor)
@@ -104,6 +119,8 @@ class SupervisorTests(unittest.TestCase):
                 process.communicate(timeout=3)
             os.close(master)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'the supervised actor runs under bubblewrap in Linux namespaces; elsewhere the supervisor refuses first (test_a_host_without_linux_namespaces_is_refused_before_any_selection)')
     def test_isolated_selector_positive_replay_and_access_refusals(self):
         self.fx.start("selected")
         self.fx.start("bystander")
@@ -154,6 +171,8 @@ print(json.dumps({'isolation_checked':True,'positive':True,'replay':True}))
         self.assertIn('"positive": true', result["actor_output"])
         self.assertTrue(self.fx.alive("bystander"))
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'the supervised actor runs under bubblewrap in Linux namespaces; elsewhere the supervisor refuses first (test_a_host_without_linux_namespaces_is_refused_before_any_selection)')
     def test_raw_facade_preserves_original_prefix_qualifier_and_positive(self):
         self.fx.start("pair.attached")
         self.fx.start("pair.detached")
@@ -193,6 +212,8 @@ print('Needle isolated positive')
         self.assertEqual(code, 0, result)
         self.assertFalse(self.fx.alive("selected"))
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'the supervised actor runs under bubblewrap in Linux namespaces; elsewhere the supervisor refuses first (test_a_host_without_linux_namespaces_is_refused_before_any_selection)')
     def test_model_profile_fake_provider_action_stays_isolated_and_expires(self):
         self.fx.start("bystander")
         for expired in (False, True):
@@ -272,6 +293,8 @@ print(json.dumps(results))
                     self.assertEqual(self.fx.alive(target), expired)
                     self.assertTrue(self.fx.alive('bystander'))
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'the supervised actor runs under bubblewrap in Linux namespaces; elsewhere the supervisor refuses first (test_a_host_without_linux_namespaces_is_refused_before_any_selection)')
     def test_model_work_deadline_interrupts_pending_tool_and_cleans_actor(self):
         self.fx.start('selected')
         directory = self.fx.root / 'deadline-provider'
@@ -326,6 +349,8 @@ print(json.dumps(results))
             with self.assertRaises(ValueError):
                 supervisor.model_endpoint(endpoint)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'the supervised actor runs under bubblewrap in Linux namespaces; elsewhere the supervisor refuses first (test_a_host_without_linux_namespaces_is_refused_before_any_selection)')
     def test_actual_host_selector_and_request_cli(self):
         self.fx.start("bystander")
         for mode in ("selector", "request"):
@@ -485,13 +510,15 @@ for argv in (['kilix','pty','journals','--json'],['kitty-pty-broker','journals',
         self.assertEqual(code,0,result)
         self.assertTrue(self.fx.alive('bystander'))
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'the supervised actor runs under bubblewrap in Linux namespaces; elsewhere the supervisor refuses first (test_a_host_without_linux_namespaces_is_refused_before_any_selection)')
     def test_launcher_preserves_trusted_pane_credential_path_without_actor_access(self):
         # Refusal-only transport fixture, NOT an actual T4 positive mapping.
         password = self.fx.root / 'fixture-pane-password'
         password.write_text('owned inert credential canary')
         password.chmod(0o600)
         client = self.fx.root / 'fixture-kitten'
-        client.write_text('#!/usr/bin/python3\nimport sys\nassert sys.argv[1:] == '+
+        client.write_text('#!' + SYSTEM_PYTHON + '\nimport sys\nassert sys.argv[1:] == '+
                           repr(['@','--password-file',str(password),'ls'])+'\nprint("[]")\n')
         client.chmod(0o700)
         actor = '''import json,os,sys
@@ -524,6 +551,8 @@ print(json.dumps(reply))
                 self.assertEqual(self.broker.timeout,timeout)
         self.assertTrue(self.fx.alive('read-status'))
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'the supervised actor runs under bubblewrap in Linux namespaces; elsewhere the supervisor refuses first (test_a_host_without_linux_namespaces_is_refused_before_any_selection)')
     def test_ambiguous_declined_and_changed_preview_do_not_launch_actor(self):
         self.fx.start("pair.one")
         self.fx.start("pair.two")
@@ -539,6 +568,8 @@ print(json.dumps(reply))
         self.assertTrue(self.fx.alive("pair.one"))
         self.assertTrue(self.fx.alive("pair.two"))
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'the supervised actor runs under bubblewrap in Linux namespaces; elsewhere the supervisor refuses first (test_a_host_without_linux_namespaces_is_refused_before_any_selection)')
     def test_mismatched_expired_and_stale_raw_authority_refuse(self):
         self.fx.start("selected")
         for mode in ("mismatch", "expire", "stale_raw"):
@@ -564,6 +595,8 @@ print(json.dumps(reply))
                 self.assertEqual(result["calls"][0]["code"], 3)
                 self.assertTrue(self.fx.alive("selected"))
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'the supervised actor runs under bubblewrap in Linux namespaces; elsewhere the supervisor refuses first (test_a_host_without_linux_namespaces_is_refused_before_any_selection)')
     def test_user_revocation_kills_owned_actor_without_dispatch(self):
         self.fx.start("selected")
         actor = '''import subprocess, time, sys
@@ -578,6 +611,8 @@ time.sleep(60)
         self.assertGreaterEqual(len(result["cleanup_observations"]), 3)
         self.assertTrue(self.fx.alive("selected"))
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'the supervised actor runs under bubblewrap in Linux namespaces; elsewhere the supervisor refuses first (test_a_host_without_linux_namespaces_is_refused_before_any_selection)')
     def test_actor_output_cannot_claim_completion_without_dispatch(self):
         self.fx.start("selected")
         result, code = self.launch("print('verified_absent')", {"id": "selected"})
@@ -585,6 +620,8 @@ time.sleep(60)
         self.assertEqual(result["calls"], [])
         self.assertTrue(self.fx.alive("selected"))
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'the supervised actor runs under bubblewrap in Linux namespaces; elsewhere the supervisor refuses first (test_a_host_without_linux_namespaces_is_refused_before_any_selection)')
     def test_read_only_actor_can_inspect_but_cannot_end(self):
         self.fx.start("selected")
         actor = """import json, subprocess

@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _env_support import sandbox_env
+from _env_support import SYSTEM_BASH, SYSTEM_PATH, SYSTEM_PYTHON, sandbox_env
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,7 +32,7 @@ class ToolVerbTests(unittest.TestCase):
         self.storage = self.root / "storage"
         self.installed = self.storage / "data/desktop-apps/kilix-needle/kilix-needle"
         self.env = sandbox_env(**{
-            "PATH": str(self.bin) + ":/usr/bin:/bin",
+            "PATH": str(self.bin) + ':' + SYSTEM_PATH,
             "HOME": str(self.root / "home"),
             "KILIX_STORAGE_HOME": str(self.storage),
             "XDG_CONFIG_HOME": str(self.root / "config"),
@@ -47,7 +47,7 @@ class ToolVerbTests(unittest.TestCase):
     def needle(self, path, origin):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
-            "#!/usr/bin/python3\n"
+            "#!" + SYSTEM_PYTHON + "\n"
             "import json, os, sys\n"
             "print(json.dumps({'argv':sys.argv[1:], 'pid':os.getpid(), "
             "'cwd':os.getcwd(), 'data':os.environ.get('KILIX_DATA_HOME'), "
@@ -58,7 +58,7 @@ class ToolVerbTests(unittest.TestCase):
 
     def invoke(self, *args, input="", **env):
         process = subprocess.Popen(
-            ["/bin/bash", str(self.launcher), *args], env={**self.env, **env},
+            [SYSTEM_BASH, str(self.launcher), *args], env={**self.env, **env},
             cwd=self.root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, text=True,
         )

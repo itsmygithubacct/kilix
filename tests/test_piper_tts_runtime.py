@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _env_support import SYSTEM_BASH, SYSTEM_PATH, sandbox_env
+from _env_support import SYSTEM_BASH, SYSTEM_PATH, SYSTEM_PYTHON, sandbox_env
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER = ROOT / 'scripts/install-kilix-piper-tts.sh'
@@ -27,7 +27,9 @@ class PiperRuntimeTests(unittest.TestCase):
             installer.write_text('#!' + SYSTEM_BASH + '\necho installed >> "$EVENTS"\n')
             installer.chmod(0o755)
             wrapper = root / 'wrapper'
-            wrapper.write_text('set -eu\n_kilix_voice_tool() { echo "$TOOL"; }\ncase "$1" in\n' + dispatch + '\nesac\n')
+            wrapper.write_text('set -eu\n_kilix_voice_tool() { echo "$TOOL"; }\n'
+                               f'kilix_system_python() {{ echo {SYSTEM_PYTHON}; }}\n'
+                               'case "$1" in\n' + dispatch + '\nesac\n')
             events = root / 'events'
             env = sandbox_env(KILIX_HOME=str(root), TOOL=str(tool), EVENTS=str(events), PYTHONPATH=str(root/'existing'))
             for arguments in (['--enable-kristin'], ['--prepare-system-voice'], ['--system-voice', '--speak', 'hello; $(false)']):
@@ -47,18 +49,20 @@ class PiperRuntimeTests(unittest.TestCase):
             root = Path(tmp)
             (root / 'scripts').mkdir()
             tool = root / 'tool'
-            tool.write_text('#!/bin/bash\nprintf "%s\\n" tool "$@" >> "$EVENTS"\n')
+            tool.write_text(f'#!{SYSTEM_BASH}\nprintf "%s\\n" tool "$@" >> "$EVENTS"\n')
             tool.chmod(0o755)
             piper = root / 'piper'
-            piper.write_text('#!/bin/bash\nprintf "%s\\n" piper "$@" >> "$EVENTS"\n')
+            piper.write_text(f'#!{SYSTEM_BASH}\nprintf "%s\\n" piper "$@" >> "$EVENTS"\n')
             piper.chmod(0o755)
             installer = root / 'scripts/install-kilix-piper-tts.sh'
-            installer.write_text('#!/bin/bash\n'
+            installer.write_text(f'#!{SYSTEM_BASH}\n'
                                  'if [ "${1:-}" = --print-path ]; then printf "%s\\n" "$PIPER_BIN"; exit 0; fi\n'
                                  'printf "%s\\n" installed >> "$EVENTS"\n')
             installer.chmod(0o755)
             wrapper = root / 'wrapper'
-            wrapper.write_text('set -eu\n_kilix_voice_tool() { echo "$TOOL"; }\ncase "$1" in\n' + dispatch + '\nesac\n')
+            wrapper.write_text('set -eu\n_kilix_voice_tool() { echo "$TOOL"; }\n'
+                               f'kilix_system_python() {{ echo {SYSTEM_PYTHON}; }}\n'
+                               'case "$1" in\n' + dispatch + '\nesac\n')
             events = root / 'events'
             env = sandbox_env(KILIX_HOME=str(root), TOOL=str(tool), EVENTS=str(events),
                               PIPER_BIN=str(piper))

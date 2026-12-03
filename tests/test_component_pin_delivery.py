@@ -31,6 +31,11 @@ from _env_support import sandbox_env  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 
+# These installers replace an existing checkout with renameat2(RENAME_EXCHANGE).
+# FreeBSD has none, so there they refuse the update by name and change nothing.
+EXCHANGE_INSTALLERS = {"install-kilix-nvr.sh", "install-kilix-object-detect.sh", "install-yolox.sh"}
+ATOMIC_EXCHANGE = sys.platform.startswith("linux")
+
 # Every installer with the "existing checkout, sibling repository" shape.
 COMPONENTS = (
     ("install-kilix-tui-utils.sh", "KILIX_TUI_UTILS"),
@@ -121,6 +126,13 @@ class ExistingCheckoutTests(unittest.TestCase):
             [str(installer)], capture_output=True, text=True, env=env,
             timeout=300)
 
+    def assert_refused_without_exchange(self, result, checkout, old):
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("never replaced non-atomically", result.stderr)
+        self.assertIn("mv ", result.stderr)
+        self.assertEqual(git("rev-parse", "HEAD", cwd=str(checkout)), old)
+        self.assertEqual(list(checkout.parent.glob(".kilix-update.*")), [])
+
     def _case(self, name, prefix, payload, artifact, ignore, component):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td).resolve()
@@ -129,6 +141,9 @@ class ExistingCheckoutTests(unittest.TestCase):
             installer = stage_installer(name, prefix, new, tmp / name)
 
             forward = self._run(installer, tmp, checkout, origin, prefix)
+            if name in EXCHANGE_INSTALLERS and not ATOMIC_EXCHANGE:
+                self.assert_refused_without_exchange(forward, checkout, old)
+                return
             self.assertEqual(forward.returncode, 0, forward.stderr)
             self.assertEqual(git("rev-parse", "HEAD", cwd=str(checkout)), new)
             self.assertIn("existing checkout advanced", forward.stderr)
@@ -247,6 +262,10 @@ class ExistingCheckoutTests(unittest.TestCase):
                 self.assertEqual((checkout / "build" / binary).read_bytes(), before)
                 git("config", "--unset", "core.worktree", cwd=checkout)
                 updated = self._run(installer, tmp, checkout, origin, prefix)
+                if not ATOMIC_EXCHANGE:
+                    self.assert_refused_without_exchange(updated, checkout, old)
+                    self.assertEqual((checkout / "local-data" / "keep").read_text(), "saved")
+                    continue
                 self.assertEqual(updated.returncode, 0, updated.stderr)
                 self.assertEqual(git("rev-parse", "HEAD", cwd=checkout), good)
                 self.assertEqual(git("rev-parse", "local-saved", cwd=checkout), old)

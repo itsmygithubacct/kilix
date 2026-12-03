@@ -227,7 +227,7 @@ def relay(bridge_path, fd, parent):
 
 def start_relay(bridge_path):
     read_fd, write_fd = os.pipe()
-    process = subprocess.Popen(['/usr/bin/python3', __file__, 'relay', bridge_path,
+    process = subprocess.Popen([sys.executable, __file__, 'relay', bridge_path,
                                 str(write_fd), str(os.getpid())], pass_fds=(write_fd,))
     os.close(write_fd)
     try:
@@ -338,7 +338,7 @@ def client(bridge_path):
         wait(lambda: control(host)['count'] == 0)
         proof['caller_death_during_pending_inhibit_releases'] = True
         for reason in ('normal', 'hang'):
-            child = subprocess.Popen(['/usr/bin/python3', __file__, 'hold-client', reason],
+            child = subprocess.Popen([sys.executable, __file__, 'hold-client', reason],
                                      stdout=subprocess.PIPE, text=True)
             try:
                 assert select.select([child.stdout], [], [], 3)[0]
@@ -424,7 +424,7 @@ def host(bridge_path):
     loop = GLib.MainLoop()
     thread = threading.Thread(target=loop.run, daemon=True)
     thread.start()
-    process = subprocess.Popen(['dbus-run-session', '--', '/usr/bin/python3', __file__, 'client', bridge_path],
+    process = subprocess.Popen(['dbus-run-session', '--', sys.executable, __file__, 'client', bridge_path],
                                 env=sandbox_env(KILIX_PORTAL_HOST_BUS=os.environ['DBUS_SESSION_BUS_ADDRESS']),
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
@@ -436,8 +436,8 @@ def host(bridge_path):
             time.sleep(.01)
         assert fixture.stats()['count'] == 0, fixture.stats()
         proof = json.loads(output.strip().splitlines()[-1])
-        primary = subprocess.Popen(['dbus-run-session', '--', '/usr/bin/python3', bridge_path,
-                                    '--wrap', '--', '/usr/bin/python3', __file__, 'primary-app'],
+        primary = subprocess.Popen(['dbus-run-session', '--', sys.executable, bridge_path,
+                                    '--wrap', '--', sys.executable, __file__, 'primary-app'],
                                    env=sandbox_env(KILIX_PORTAL_HOST_BUS=os.environ['DBUS_SESSION_BUS_ADDRESS']),
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
@@ -464,7 +464,7 @@ def host(bridge_path):
             restart_client = None
             try:
                 dead_fixture = Host()
-                restart_client = subprocess.Popen(['dbus-run-session', '--', '/usr/bin/python3', __file__,
+                restart_client = subprocess.Popen(['dbus-run-session', '--', sys.executable, __file__,
                                                    'deadbus-client', bridge_path],
                                                   env=sandbox_env(KILIX_PORTAL_HOST_BUS=address),
                                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -495,7 +495,12 @@ def host(bridge_path):
 
 
 def process_start(pid):
-    return Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[19]
+    if sys.platform.startswith('linux'):
+        return Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[19]
+    # No /proc elsewhere (FreeBSD): the kernel's process table through hostproc.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'config/kilix_sdk'))
+    import hostproc
+    return hostproc.start_token(pid)
 
 
 def start_bus(address):

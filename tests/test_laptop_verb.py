@@ -184,6 +184,8 @@ class LaptopVerbTests(unittest.TestCase):
             self.laptop.session_pid("junk")
         self.assertTrue(Path(self.laptop.pid_path("junk")).exists())
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'the laptop session registry needs Linux birth identity (boot_id) and a pidfd to close safely')
     def test_open_records_and_close_terminates(self):
         self._write("bench.profile", "name=Bench\npane.1.cwd=~\n")
         self.assertEqual(self._open("bench"), 0)
@@ -214,6 +216,8 @@ class LaptopVerbTests(unittest.TestCase):
         with self.assertRaises(self.laptop.ProfileError):
             self.laptop.cmd_close("missing")
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'the laptop session registry needs Linux birth identity (boot_id) and a pidfd to close safely')
     def test_status_reports_every_profile_state(self):
         self._write("bench.profile", "name=Bench\npane.1.cwd=~\n")
         self._write("house.profile", "desktop=land\n")

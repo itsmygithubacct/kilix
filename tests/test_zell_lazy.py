@@ -14,7 +14,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _env_support import sandbox_env  # noqa: E402
+from _env_support import SYSTEM_PATH, sandbox_env  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,7 +45,7 @@ class ZellLazyTests(unittest.TestCase):
             del self.env[key]
         self.env.update({
             "HOME": str(self.home),
-            "PATH": os.defpath,
+            "PATH": SYSTEM_PATH,
             "GPU_TERMINAL_HOME": str(self.gpu),
             "GPU_TERMINAL_SOURCE_HOME": str(self.sources),
             "GPU_TERMINAL_SETTINGS_FILE": str(self.base / "settings"),
@@ -170,7 +170,7 @@ class ZellLazyTests(unittest.TestCase):
         (tools / "uname").write_text(
             "#!/bin/sh\ntouch \"$UNAME_MARKER\"\necho aarch64\n")
         (tools / "uname").chmod(0o755)
-        env = {**self.env, "PATH": f"{tools}{os.pathsep}{os.defpath}",
+        env = {**self.env, "PATH": f"{tools}{os.pathsep}{SYSTEM_PATH}",
                "UNAME_MARKER": str(marker), "KILIX_ZELL_ASSUME_NO": "1"}
         result = self.run_installer("--ensure", env=env)
         self.assertEqual(result.returncode, 10, result.stderr)
@@ -181,7 +181,7 @@ class ZellLazyTests(unittest.TestCase):
         tools.mkdir()
         (tools / "uname").write_text("#!/bin/sh\necho aarch64\n")
         (tools / "uname").chmod(0o755)
-        env = {**self.env, "PATH": f"{tools}{os.pathsep}{os.defpath}",
+        env = {**self.env, "PATH": f"{tools}{os.pathsep}{SYSTEM_PATH}",
                "KILIX_ZELL_ASSUME_YES": "1"}
         result = self.run_installer("--ensure", env=env)
         self.assertEqual(result.returncode, 1, result.stderr)
@@ -193,7 +193,7 @@ class ZellLazyTests(unittest.TestCase):
         tools.mkdir()
         (tools / "id").write_text("#!/bin/sh\nif [ \"$1\" = -u ]; then echo 0; exit 0; fi\nexec /usr/bin/id \"$@\"\n")
         (tools / "id").chmod(0o755)
-        env = {**self.env, "PATH": f"{tools}{os.pathsep}{os.defpath}",
+        env = {**self.env, "PATH": f"{tools}{os.pathsep}{SYSTEM_PATH}",
                "KILIX_ZELL_ASSUME_YES": "1"}
         result = self.run_installer("--ensure", env=env)
         self.assertEqual(result.returncode, 1, result.stderr)
@@ -214,7 +214,7 @@ class ZellLazyTests(unittest.TestCase):
         self.assertEqual(first.returncode, 0, first.stderr)
         self.assertEqual(first.stdout.strip(), str(self.user_runtime()))
         self.assertTrue((self.user_runtime() / "runtime.json").is_file())
-        second_env = {**self.env, "PATH": f"{tools}{os.pathsep}{os.defpath}",
+        second_env = {**self.env, "PATH": f"{tools}{os.pathsep}{SYSTEM_PATH}",
                       "GIT_LOG": str(git_log)}
         second = self.run_installer("--ensure", env=second_env)
         self.assertEqual(second.returncode, 0, second.stderr)

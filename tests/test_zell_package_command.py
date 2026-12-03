@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import unittest
 
-from _env_support import sandbox_env
+from _env_support import SYSTEM_PATH, sandbox_env
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,7 +40,7 @@ class ZellPackageCommandTests(unittest.TestCase):
             del self.env[key]
         self.env.update({
             "HOME": str(self.home),
-            "PATH": f"{self.dest / 'usr/bin'}:/usr/bin:/bin",
+            "PATH": f"{self.dest / 'usr/bin'}:{SYSTEM_PATH}",
             "GPU_TERMINAL_HOME": str(self.gpu),
             "GPU_TERMINAL_SOURCE_HOME": str(self.base / "sources"),
             "GPU_TERMINAL_SETTINGS_FILE": str(self.base / "settings"),

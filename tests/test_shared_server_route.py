@@ -13,6 +13,8 @@ import agent_control as control
 import agent_context
 from kilix_sdk import caller_context, frontend_context, geometry, panes
 from test_agent_control_refresh import Fixture
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from _env_support import SYSTEM_PATH  # noqa: E402
 
 
 class SharedServerRouteTests(Fixture):
@@ -30,6 +32,7 @@ class SharedServerRouteTests(Fixture):
         (self.proc / '100/comm').write_text('python3\n')
         (self.proc / '200/comm').write_text('codex\n')
         for patcher in (mock.patch.object(caller_context, '_PROC', self.proc),
+                        mock.patch.object(caller_context, '_ANCESTRY', True),
                         mock.patch.object(caller_context.os, 'getpid', return_value=100)):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -194,7 +197,7 @@ print(json.dumps(result))
             kitten.write_text('#!' + sys.executable + '\nfrom pathlib import Path\n'
                               + 'Path(' + repr(str(marker)) + ').touch()\nprint("[]")\n')
             kitten.chmod(0o700)
-            environment = {'PATH': os.defpath,
+            environment = {'PATH': SYSTEM_PATH,
                            'PYTHONPATH': str(Path(__file__).resolve().parents[1] / 'config'),
                            'PYTHONDONTWRITEBYTECODE': '1', 'HOME': str(root),
                            'KILIX_KITTEN': str(kitten), 'KITTY_WINDOW_ID': '7',

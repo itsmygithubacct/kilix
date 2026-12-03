@@ -260,16 +260,16 @@ class TerminalMediaTests(unittest.TestCase):
             payload = notice + b'\n' + extra
             with self.subTest(extra=extra), tempfile.TemporaryDirectory() as tmp:
                 fake = Path(tmp) / 'mpv'
-                fake.write_text("#!/usr/bin/python3\nimport os,sys\n"
+                fake.write_text("#!" + SYSTEM_PYTHON + "\nimport os,sys\n"
                                 "if '--version' in sys.argv: print('mpv test'); sys.exit(0)\n"
                                 f"os.write(2,{payload!r})\n")
                 fake.chmod(0o700)
                 master, slave = pty.openpty()
                 try:
                     proc = subprocess.Popen(
-                        ['/usr/bin/python3', '-B', str(ROOT / 'config/terminal_video.py'), 'clip.mp4'],
+                        [SYSTEM_PYTHON, '-B', str(ROOT / 'config/terminal_video.py'), 'clip.mp4'],
                         stdin=slave, stdout=slave, stderr=slave,
-                        env={'PATH': tmp + ':/usr/bin:/bin', 'HOME': tmp,
+                        env={'PATH': tmp + ':' + SYSTEM_PATH, 'HOME': tmp,
                              'KILIX_VIDEO_PLAYER': str(fake)})
                     self.assertEqual(proc.wait(timeout=5), 0)
                     output = b''
@@ -344,27 +344,42 @@ class TerminalMediaTests(unittest.TestCase):
     def test_measured_cell_size_reaches_the_player(self):
         with tempfile.TemporaryDirectory() as tmp:
             fake = Path(tmp) / 'kilix-mpv'
-            fake.write_text("#!/usr/bin/python3\nimport os\n"
+            fake.write_text("#!" + SYSTEM_PYTHON + "\nimport os\n"
                             "os.write(2,b'cell='+os.environ.get('KILIX_MPV_CELL_SIZE','none').encode()+b'\\n')\n")
             fake.chmod(0o700)
             master, slave = pty.openpty()
             proc = None
             try:
                 fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 34, 158, 0, 0))
+                # The session leader holds the terminal until the test has read
+                # it: on FreeBSD the leader's exit revokes its controlling
+                # terminal, dropping output not yet read and leaving the master
+                # at end of file.
+                hold = ("import os,subprocess,sys\n"
+                        "rc=subprocess.call(sys.argv[1:])\n"
+                        "os.write(1,b'\\n[held rc=%d]\\n'%rc)\n"
+                        "sys.stdin.readline()\n"
+                        "sys.exit(rc)\n")
                 proc = subprocess.Popen(
-                    ['/usr/bin/python3', '-B', str(ROOT / 'config/terminal_video.py'), 'clip.mp4'],
+                    [SYSTEM_PYTHON, '-B', '-c', hold,
+                     SYSTEM_PYTHON, '-B', str(ROOT / 'config/terminal_video.py'), 'clip.mp4'],
                     stdin=slave, stdout=slave, stderr=slave, start_new_session=True,
                     preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0),
-                    env={'PATH': tmp + ':/usr/bin:/bin', 'HOME': tmp})
+                    env={'PATH': tmp + ':' + SYSTEM_PATH, 'HOME': tmp})
                 output = b''
                 while b'\x1b[16t' not in output:
                     self.assertTrue(select.select([master], [], [], 5)[0], output)
                     output += os.read(master, 65536)
                 os.write(master, b'\x1b[6;26;12t')
-                self.assertEqual(proc.wait(timeout=5), 0)
-                while select.select([master], [], [], 0.1)[0]:
-                    output += os.read(master, 65536)
+                while b'[held rc=' not in output:
+                    self.assertTrue(select.select([master], [], [], 5)[0], output)
+                    chunk = os.read(master, 65536)
+                    self.assertTrue(chunk, output)
+                    output += chunk
+                self.assertIn(b'[held rc=0]', output)
                 self.assertIn(b'cell=12x26', output)
+                os.write(master, b'\n')
+                self.assertEqual(proc.wait(timeout=5), 0)
             finally:
                 if proc is not None and proc.poll() is None:
                     proc.kill()

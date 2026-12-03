@@ -260,9 +260,10 @@ def test_frame_shm_ring_is_bounded_and_newest_wins():
         match = re.search(r"t=s[^;]*;([A-Za-z0-9+/=]+)\x1b\\", t.writes[-1])
         next_name = base64.b64decode(match.group(1)).decode()
         assert next_name not in names
-        assert not os.path.exists("/dev/shm/" + names[0].lstrip("/"))
-        assert all(os.path.isfile("/dev/shm/" + name.lstrip("/"))
-                   for name in [*names[1:], next_name])
+        # Through the harness: FreeBSD keeps shared memory out of the
+        # filesystem (no /dev/shm).
+        assert not H.shm_exists(names[0])
+        assert all(H.shm_exists(name) for name in [*names[1:], next_name])
         assert all("N=1" in write for write in t.writes)
     finally:
         d.cleanup_shm(discard=True)

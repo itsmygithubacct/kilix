@@ -11,6 +11,8 @@ import sys
 import tempfile
 import time
 import unittest
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from _env_support import SYSTEM_PATH  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('desktop_choice', ROOT / 'config/desktop_choice.py')
@@ -30,7 +32,7 @@ class DesktopChoiceTests(unittest.TestCase):
             executable = engine / name
             executable.write_text('#!/bin/sh\nexit 99\n')
             executable.chmod(0o700)
-        self.env = {'PATH': os.defpath, 'HOME': str(self.root / 'home'),
+        self.env = {'PATH': SYSTEM_PATH, 'HOME': str(self.root / 'home'),
                     'KILIX_STORAGE_HOME': str(self.root / 'storage'),
                     'KILIX_USER_CONFIG_DIRECTORY': str(self.config),
                     'KILIX_CONFIG_HOME': str(self.config),

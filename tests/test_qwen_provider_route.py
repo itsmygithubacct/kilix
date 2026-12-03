@@ -228,6 +228,8 @@ class QwenProviderRouteTests(unittest.TestCase):
             '@BINDING_SHA256@',hashlib.sha256(payload).hexdigest()))
         return launcher,original,site,runtime
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'Qwen speech is Linux-only (its service is a systemd user unit; staging writes through /proc/self/fd); elsewhere qwen_service.require_systemd_host refuses it')
     def test_all_installed_models_survive_canonical_binding_order(self):
         # Preparation selects CustomVoice before Base, but canonical JSON
         # orders the model mapping alphabetically. The index is an array.
@@ -438,6 +440,8 @@ class QwenProviderRouteTests(unittest.TestCase):
                 sys.path.remove(str(builder))
         return managed,previous,calls
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'Qwen speech is Linux-only (its service is a systemd user unit; staging writes through /proc/self/fd); elsewhere qwen_service.require_systemd_host refuses it')
     def test_preparation_stages_every_licensed_model_on_the_selected_device(self):
         ready = ['qwen3-tts-1.7b-voicedesign','qwen3-tts-0.6b-customvoice','qwen3-tts-0.6b-base']
         for requested,capable,device in (('cuda',False,'cuda'),('auto',True,'cuda'),

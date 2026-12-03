@@ -10,6 +10,7 @@ that belongs to the machine rather than to the code.
 So strip the whole family first and put back only what the test names.
 """
 
+import ctypes
 import os
 import subprocess
 import sys
@@ -33,6 +34,9 @@ SYSTEM_PATH = ("/usr/local/bin:/usr/bin:/bin" if sys.platform.startswith("freebs
 SYSTEM_PYTHON = ("/usr/local/bin/python3" if sys.platform.startswith("freebsd")
                  else "/usr/bin/python3")
 SYSTEM_BASH = "/usr/local/bin/bash" if sys.platform.startswith("freebsd") else "/bin/bash"
+
+#: GNU make: `make` on Linux, the gmake package on FreeBSD (its own make is BSD make).
+GNU_MAKE = "gmake" if sys.platform.startswith("freebsd") else "make"
 
 
 def sandbox_env(**overrides):
@@ -147,3 +151,42 @@ def take_posix_shm(name: str) -> bytes:
         error = ctypes.get_errno()
         raise OSError(error, os.strerror(error), name)
     return b"".join(chunks)
+
+
+class _ReaperStatus(ctypes.Structure):
+    # FreeBSD <sys/procctl.h> struct procctl_reaper_status
+    _fields_ = [("rs_flags", ctypes.c_uint), ("rs_children", ctypes.c_uint),
+                ("rs_descendants", ctypes.c_uint), ("rs_reaper", ctypes.c_int),
+                ("rs_pid", ctypes.c_int), ("rs_pad0", ctypes.c_uint * 15)]
+
+
+def _procctl(command, data=None):
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.procctl.argtypes = (ctypes.c_int, ctypes.c_int64, ctypes.c_int, ctypes.c_void_p)
+    if libc.procctl(0, os.getpid(), command, data) != 0:  # P_PID
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error))
+
+
+def is_subreaper() -> bool:
+    """Whether this process reaps orphaned descendants: prctl on Linux, procctl on FreeBSD."""
+    if sys.platform.startswith("freebsd"):
+        status = _ReaperStatus()
+        _procctl(4, ctypes.byref(status))  # PROC_REAP_STATUS
+        return bool(status.rs_flags & 0x1)  # REAPER_STATUS_OWNED
+    libc = ctypes.CDLL(None, use_errno=True)
+    value = ctypes.c_int()
+    if libc.prctl(37, ctypes.byref(value), 0, 0, 0) != 0:  # PR_GET_CHILD_SUBREAPER
+        raise OSError(ctypes.get_errno(), "PR_GET_CHILD_SUBREAPER")
+    return bool(value.value)
+
+
+def set_subreaper(enabled: bool) -> None:
+    """Become, or stop being, the reaper of orphaned descendants."""
+    if sys.platform.startswith("freebsd"):
+        if enabled != is_subreaper():
+            _procctl(2 if enabled else 3)  # PROC_REAP_ACQUIRE / PROC_REAP_RELEASE
+        return
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(36, int(enabled), 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER
+        raise OSError(ctypes.get_errno(), "PR_SET_CHILD_SUBREAPER")
