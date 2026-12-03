@@ -1,0 +1,294 @@
+{
+ "schema": "kilix-games-smoke/1",
+ "version": "0.2.4~rc2+nvr1",
+ "kilix_commit": "b496ac098c739d42cc5c97e99d4cc1ad0e0f2a54",
+ "clean": true,
+ "content_commit": "fa3c09cf4c80d79e929479aaa1b387f347d5bda4",
+ "catalog_sha256": "7b1b4841ee8efc6990793f1c36f393c98553823af1e2e9d3a59356c7d7bc188b",
+ "wsl_sources_sha256": "ed5ac816a53e584894ea979030ab342ef4ca5f68c50ba8479d63ee91a5ff443c",
+ "options": {
+  "seconds": 8.0,
+  "reply_delay_ms": 1500,
+  "require_clean_quit": true,
+  "setup": true
+ },
+ "started_at": "2026-12-03T22:58:57Z",
+ "launcher": {
+  "via": "launcher",
+  "games": {
+   "bashed-earth": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter",
+    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+   },
+   "kilix-jpak": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q",
+    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+   },
+   "kilix-rancher": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q",
+    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+   },
+   "kilix-pong": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter",
+    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+   },
+   "solitaire": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q",
+    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+   },
+   "tictactoe-tui": {
+    "ok": true,
+    "exit": 0,
+    "quit": "ctrl-c",
+    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+   },
+   "pleb-tower": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter",
+    "pin": "0205806e36b312ab6b96674af1993c72f919b9f3"
+   },
+   "kilix-lights": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q",
+    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+   },
+   "super-kilix": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q",
+    "pin": "242403025da5f1ccb473b52706a6473dbdab76c7"
+   },
+   "joustix": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter",
+    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+   },
+   "chess-bash": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q",
+    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+   },
+   "kilix-fishtank": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q",
+    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+   },
+   "terminal-lander": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter",
+    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+   },
+   "kitty-brokeout": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter",
+    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+   },
+   "kilix-land": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q",
+    "pin": "98f2982038636852014ae928885f272143aca30e"
+   },
+   "kilix-minesweeper": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q",
+    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+   },
+   "kilix-solitaire": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q",
+    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+   },
+   "tictactoe-gfx": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter",
+    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+   },
+   "kilix-billiards": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q",
+    "pin": "e66a3ba105230b7f064cf50d49b25057a859a05b"
+   },
+   "kilix-pinball": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q",
+    "pin": "edd4c39dd2f8e962b0d1e9ddde1d42f2ca22ed55"
+   },
+   "kilix-hangman": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter",
+    "pin": "cc76d86ff21a98e755047162ed0f7d9375bce3b2"
+   },
+   "screemage-nukem-dingie-gerbils": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter",
+    "pin": "0f434df2d1c1bcc8764f18eaad302bf56cc7a7f7"
+   },
+   "legend-of-kilix": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q",
+    "pin": "b0c6bea736e0f4550b46581211c5156b19ec3eda"
+   },
+   "pleb-plant-grower": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q",
+    "pin": "f6e9b9c11bb4706058bb7e84139a3581e64ec787"
+   }
+  },
+  "passed": true
+ },
+ "wsl": {
+  "via": "binary-dir",
+  "games": {
+   "bashed-earth": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter"
+   },
+   "chess-bash": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q"
+   },
+   "joustix": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter"
+   },
+   "kilix-billiards": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q"
+   },
+   "kilix-fishtank": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q"
+   },
+   "kilix-hangman": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter"
+   },
+   "kilix-jpak": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q"
+   },
+   "kilix-land": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q"
+   },
+   "kilix-lights": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q"
+   },
+   "kilix-minesweeper": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q"
+   },
+   "kilix-pinball": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q"
+   },
+   "kilix-pong": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter"
+   },
+   "kilix-rancher": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q"
+   },
+   "kilix-solitaire": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q"
+   },
+   "kitty-brokeout": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter"
+   },
+   "legend-of-kilix": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q"
+   },
+   "pleb-plant-grower": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q"
+   },
+   "pleb-tower": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter"
+   },
+   "screemage-nukem-dingie-gerbils": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter"
+   },
+   "solitaire": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q"
+   },
+   "super-kilix": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q"
+   },
+   "terminal-lander": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter"
+   },
+   "tictactoe-gfx": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter"
+   },
+   "tictactoe-tui": {
+    "ok": true,
+    "exit": 0,
+    "quit": "ctrl-c"
+   }
+  },
+  "passed": true
+ },
+ "finished_at": "2026-12-03T23:09:56Z",
+ "passed": true
+}
