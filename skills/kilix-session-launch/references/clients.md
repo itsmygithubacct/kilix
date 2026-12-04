@@ -1,7 +1,8 @@
 # Client startup and initialization
 
 The helper starts interactive `codex`, `claude`, `kimi`, `grok` or
-`qwen-omp` (`omp --model qwen3.8-max` unless `--model` is given) directly,
+`qwen-omp` (the sizer's selection when this hardware is assigned, otherwise
+`omp --model qwen3.8-max` unless `--model` is given) directly,
 with an optional `--model MODEL` (never starting with `-`).
 - OMP hardware selection: before starting qwen-omp, Kilix asks its pinned
   `plebian-model-sizer recommend omp`. When the sizer selects a configuration

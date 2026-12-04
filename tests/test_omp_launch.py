@@ -14,7 +14,9 @@ import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "config"))
+from _env_support import sandbox_env
 import agent_control as control
 import omp_hardware
 import qwen35_q4km as qwen
@@ -52,9 +54,9 @@ class OmpLaunchTests(unittest.TestCase):
         self.home.mkdir()
         self.cwd.mkdir()
         self.calls = self.root / "sizer-calls"
-        environ = mock.patch.dict(os.environ, {"HOME": str(self.home)})
-        environ.start()
-        self.addCleanup(environ.stop)
+        home_env = mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        home_env.start()
+        self.addCleanup(home_env.stop)
         for name in ("PLEBIAN_MODEL_SIZER", "PLEBIAN_OMP_RESOURCES"):
             os.environ.pop(name, None)
         listening = mock.patch.object(omp_hardware, "server_listening", return_value=True)
@@ -249,7 +251,8 @@ class PinnedSizerContractTests(unittest.TestCase):
             path.write_text(json.dumps(snapshot(total_mib, free_mib)))
             done = subprocess.run([shutil.which("python3") or sys.executable, str(sizer),
                                    "recommend", "omp", "--resources", str(path), "--json"],
-                                  capture_output=True, timeout=60)
+                                  capture_output=True, timeout=60,
+                                  env=sandbox_env(HOME=directory))
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
 
