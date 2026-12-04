@@ -3011,8 +3011,10 @@ def cmd_dictate(seconds, discard_on_interrupt=False):
     # datagram limit, 8 KiB on FreeBSD (net.local.dgram.maxdgram), far below a
     # long transcript; a seqpacket record carries the daemon's whole 64 KiB.
     server = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
-    # The daemon's one connection for this turn, once accepted.
+    # The daemon's one connection for this turn, once accepted, and the bytes
+    # read from it that do not yet end a message.
     peer = None
+    pending = b""
     status_line = open_status_line() if sys.stderr.isatty() else None
     # A closed tab or a kill must not leave the microphone open until the cap:
     # nobody is left to read the words, so the turn is aborted, not finished.
@@ -3108,29 +3110,54 @@ def cmd_dictate(seconds, discard_on_interrupt=False):
                     continue
                 continue
             try:
-                datagram = peer.recv(65536, socket.MSG_DONTWAIT)
+                chunk = peer.recv(65536, socket.MSG_DONTWAIT)
             except (BlockingIOError, InterruptedError):
                 continue
             except OSError:
-                datagram = b""
-            if not datagram:
+                chunk = b""
+            # Every message is one line of JSON. Linux reads each as its own
+            # record; FreeBSD 15 reads queued records as one byte stream,
+            # joined or split at any byte, so messages are taken by line.
+            if chunk:
+                pending += chunk
+                *messages, pending = pending.split(b"\n")
+                if pending.endswith(b"}"):
+                    # A whole message without its newline: no shorter part
+                    # of one JSON object is itself valid JSON.
+                    try:
+                        json.loads(pending.decode("utf-8", "replace"))
+                    except ValueError:
+                        pass
+                    else:
+                        messages.append(pending)
+                        pending = b""
+                if len(pending) > 65536:
+                    raise Failed("the voice daemon sent a dictation message "
+                                 "larger than any it sends")
+            else:
+                messages, pending = [pending], b""
+            for message in messages:
+                try:
+                    event = json.loads(message.decode("utf-8", "replace"))
+                except ValueError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                if "error" in event:
+                    owned = False
+                    raise Failed(str(event["error"]))
+                if "final" in event:
+                    final = str(event["final"])
+                    owned = False
+                    break
+                if "partial" in event:
+                    show(clean(str(event["partial"]))[:200])
+            if final is None and not chunk:
                 # The daemon ends its connection only after the turn's last
                 # message, so an end before a final or an error means the turn
                 # is gone: waiting on would only end in a timeout.
                 raise Failed("the voice daemon closed the dictation connection "
                              "before it sent the words")
-            try:
-                event = json.loads(datagram.decode("utf-8", "replace"))
-            except ValueError:
-                continue
-            if "error" in event:
-                owned = False
-                raise Failed(str(event["error"]))
-            if "final" in event:
-                final = str(event["final"])
-                owned = False
-            elif "partial" in event:
-                show(clean(str(event["partial"]))[:200])
         if signals.giving_up():
             raise Cancelled()
         if final is None:

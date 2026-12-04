@@ -922,7 +922,8 @@ class VoiceCliTests(unittest.TestCase):
                           echo_mode=True, on_stop=None, on_dictate=None, drop_dictate_reply=False,
                           error_after=None, refuse_dictate=False, drop_first_abort_reply=False,
                           final_on_accept=None, partial_on_accept=None,
-                          final_words="slow words", refuse_stop=(), hang_up_on_accept=False):
+                          final_words="slow words", refuse_stop=(), hang_up_on_accept=False,
+                          records_on_accept=None):
         """Answer the control socket as kilix-voiced does, recording each request.
 
         `dictate` is accepted and every stop acknowledged. With `final_after`,
@@ -946,7 +947,10 @@ class VoiceCliTests(unittest.TestCase):
         the type that connected is appended to `self.receiver_kinds`, and the
         connection closes after the turn's final or error. With
         `hang_up_on_accept` it closes straight after the turn is accepted, with
-        nothing sent, as a daemon that loses the turn would.
+        nothing sent, as a daemon that loses the turn would. With
+        `records_on_accept`, those byte strings are sent as they are, one
+        record each, and the connection closed: the boundaries FreeBSD 15
+        gives a reader, which joins and splits queued records at any byte.
         Returns the requests, an event set once a turn is accepted, and a
         close function; `self.received` is set once a `dictate` has been read.
         """
@@ -1000,9 +1004,10 @@ class VoiceCliTests(unittest.TestCase):
             out = endpoint(path)
             if out is None:
                 return
-            frame = json.dumps(event).encode()
+            # One line of JSON, as kilix-voiced's protocol.encode frames it.
+            frame = json.dumps(event).encode() + b"\n"
             try:
-                out.send(frame + b"\n" if out.type == socket.SOCK_STREAM else frame)
+                out.send(frame)
             except OSError:
                 pass
             if "final" in event or "error" in event:
@@ -1046,6 +1051,12 @@ class VoiceCliTests(unittest.TestCase):
                         accepted.set()
                         if hang_up_on_accept:
                             endpoint(receiver)
+                            hang_up(receiver)
+                            continue
+                        if records_on_accept is not None:
+                            out = endpoint(receiver)
+                            for record in records_on_accept:
+                                out.send(record)
                             hang_up(receiver)
                             continue
                         if partial_on_accept is not None:
@@ -1474,9 +1485,12 @@ namespace["cmd_dictate"](int(seconds), discard == "1")
                 self.assertIn(message, result.stderr)
                 self.assertFalse(any(session.glob("cli-*.sock")))
 
-    # 30,000 bytes: more than a pipe holds, and more than one local datagram
-    # carries on FreeBSD (8 KiB), which the seqpacket receiver does not need.
-    WORDS_THAT_BLOCK = "word " * 6000
+    # Linux: 30,000 bytes, more than its 4 KiB test pipe holds. FreeBSD: under
+    # 8 KiB, because a pipe write of 8,192 bytes or more is a direct write that
+    # waits on "pipdwc", which wait_channel's "pipe" check does not see
+    # (measured on the 15.1 guest, 2026-12-04); stdout_that_blocks fills the
+    # pipe first, so the write blocks there too.
+    WORDS_THAT_BLOCK = "word " * (6000 if sys.platform.startswith("linux") else 1500)
 
     def stdout_that_blocks(self):
         """A stdout the client's words block on, and the Popen arguments for it.
@@ -1771,6 +1785,34 @@ namespace["cmd_dictate"](30)
         result = self.run_kilix("dictate", "--seconds", "5", check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, words + "\n")
+
+    def run_with_records(self, records):
+        """`kilix dictate` against a daemon whose messages arrive in `records`."""
+        self.install_fake_daemon()
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        self.fake_voice_daemon(records_on_accept=records)
+        proc = subprocess.Popen(
+            [KILIX, "dictate", "--seconds", "20"], env=self.environment,
+            stdout=subprocess.PIPE, stderr=slave, start_new_session=True)
+        out, _err = proc.communicate(timeout=15)
+        return proc.returncode, out, self.read_screen(master)
+
+    def test_messages_joined_in_one_read_are_each_handled(self):
+        # FreeBSD 15 read a partial and the final queued behind it as one
+        # record; decoded whole, neither was valid JSON and the words were lost.
+        rc, out, screen = self.run_with_records(
+            [b'{"partial": "half heard"}\n{"final": "all words"}\n'])
+        self.assertEqual((rc, out), (0, b"all words\n"), screen)
+        self.assertIn(b"half heard", screen)
+
+    def test_a_message_split_across_reads_is_put_back_together(self):
+        # FreeBSD 15 also ends a read inside a message, at the read's size.
+        words = " ".join("w%d" % n for n in range(4000))
+        frame = json.dumps({"final": words}).encode() + b"\n"
+        rc, out, screen = self.run_with_records([frame[:9000], frame[9000:20000], frame[20000:]])
+        self.assertEqual((rc, out), (0, (words + "\n").encode()), screen)
 
     def test_a_daemon_that_ends_the_connection_first_fails_at_once(self):
         # The daemon closes a turn's connection only after its last message, so

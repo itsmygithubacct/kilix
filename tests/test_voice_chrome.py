@@ -743,6 +743,38 @@ class VoiceSegmentTests(unittest.TestCase):
         control.assert_not_called()
         self.assertFalse(self.voice.voice_state.listening)
 
+    def _deliver_records(self, window_id, name, records):
+        """Send `records` to a pane's receiver as they are, then poll it until the turn ends."""
+        endpoint = self._begin_with_daemon(window_id, name)
+        for record in records:
+            endpoint.send(record)
+        with mock.patch.object(self.voice, "deliver_dictation") as deliver, \
+                mock.patch.object(self.voice, "send_control") as control, \
+                mock.patch.object(self.voice, "report_async_error") as error, \
+                mock.patch.object(self.voice, "_invalidate"):
+            self._poll_until(lambda: not self.voice.voice_state.listening)
+        return deliver, control, error
+
+    def test_messages_joined_in_one_read_are_each_handled_in_a_pane(self):
+        # FreeBSD 15 reads a partial and the final queued behind it as one
+        # record; decoded whole, neither was valid JSON and the words were lost.
+        deliver, control, error = self._deliver_records(
+            84, "joined-session",
+            [b'{"partial": "half heard"}\n{"final": "all words"}\n'])
+        deliver.assert_called_once_with("all words")
+        error.assert_not_called()
+        control.assert_not_called()
+
+    def test_a_message_split_across_reads_is_put_back_together_in_a_pane(self):
+        # FreeBSD 15 also ends a read inside a message, at the read's size.
+        words = " ".join("w%d" % n for n in range(4000))
+        frame = json.dumps({"final": words}).encode() + b"\n"
+        deliver, control, error = self._deliver_records(
+            85, "split-session", [frame[:9000], frame[9000:20000], frame[20000:]])
+        deliver.assert_called_once_with(words)
+        error.assert_not_called()
+        control.assert_not_called()
+
     def test_a_daemon_that_ends_the_connection_first_is_reported(self):
         # kilix-voiced closes a turn's connection only after its last message:
         # an end before the words is reported, and the turn stopped, at once.
