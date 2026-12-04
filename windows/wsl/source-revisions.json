@@ -4,7 +4,7 @@
   "needle/third_party/kilix-ml": "aa3489323ee74dc1661aa604e7145c5e14bcf500",
   "needle/third_party/kilix-transcript-clean": "638b7919d196bb8c5efce51355d42fca73bf24eb",
   "needle/third_party/kilix-tui-utils": "860c0db951e3da59173d292217f5a2908cdb785e",
-  "games": "1ce5cb578d6e24eb79e77dbc24be1b263a7bcfc4",
+  "games": "5f87b53ae72678da6ff912d7e90c8f004b6e7099",
   "games/third_party/kilix-game-sdk": "d86342a791f35516424be413c7db78210cb56f28",
   "games/third_party/kilix-game-sdk/kilix-game-kit/third_party/kilix-state": "35f742d6cf2f7635b43157fcf6f2e0264bf0d761",
   "games/third_party/kilix-game-sdk/kilix-game-kit/third_party/kitty-terminal-session": "662d03496e2129722e07effd39e05411ddd9ed5d",
