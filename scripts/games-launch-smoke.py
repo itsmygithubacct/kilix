@@ -38,8 +38,19 @@ Two ways to start a game:
 Neither opens a Kilix tab or window. ``--setup`` first runs
 ``kilix games play GAME --setup-only`` (fetch and build if needed).
 
+``--start``
+    also starts play in every game with a known way in from its title
+    (``START_KEYS``): a second run of the installed binary (or the
+    ``--binary-dir`` wrapper) with a throwaway HOME and XDG directories, so
+    no real save or setting is read or written, and with the audio players
+    stubbed out. It sends the start keys, lets the game settle, then sends a
+    few harmless keys and requires a new frame after each one: a game that
+    stops drawing once play begins fails. That run uses a window whose pixel
+    width is not a multiple of 32, a size that has hidden frame bugs before.
+
 Exit status: 0 when every selected game started (and, with
-``--require-clean-quit``, quit cleanly); 1 otherwise.
+``--require-clean-quit``, quit cleanly; with ``--start``, kept drawing in
+play); 1 otherwise.
 """
 from __future__ import annotations
 
@@ -56,6 +67,7 @@ import signal
 import struct
 import subprocess
 import sys
+import tempfile
 import termios
 import time
 from dataclasses import asdict, dataclass, field
@@ -88,8 +100,46 @@ QUIT_KEYS: dict[str, tuple[str, ...]] = {
     "pleb-tower": ("esc", "down", "down", "down", "enter"),
 }
 
-_KEY_CODES = {"esc": 27, "enter": 13, "ctrl-c": 99, "ctrl-q": 113}
-_LEGACY = {"esc": b"\x1b", "enter": b"\r", "ctrl-c": b"\x03", "ctrl-q": b"\x11"}
+# How to get from a fresh title into play, for the games where that is known
+# (each checked on a fresh profile, by looking at the frames). Games that are
+# not listed are only checked to their title. With no save, the first title
+# item is the new game in each of these.
+START_KEYS: dict[str, tuple[str, ...]] = {
+    "kilix-solitaire": ("enter",),                       # New Klondike
+    "kilix-minesweeper": ("enter",),                     # New survey
+    "kilix-pinball": ("enter",),                         # Start game
+    "kilix-pong": ("enter",),                            # Play
+    "kitty-brokeout": ("enter",),                        # Play
+    "joustix": ("enter",),                               # Launch
+    "kilix-jpak": ("enter",),                            # New game
+    "kilix-fishtank": ("enter",),                        # Reef Rush
+    "super-kilix": ("enter",),                           # Run the Driftway
+    "terminal-lander": ("enter",),                       # Launch
+    "kilix-lights": ("enter", "enter"),                  # Campaign, first room
+    "kilix-billiards": ("enter", "enter"),               # Play 8-ball, Start
+    "kilix-hangman": ("enter", "enter"),                 # Classic, Start
+    "kilix-land": ("enter", "enter"),                    # Start, first hero
+    "kilix-fantasy": ("enter", "enter"),                 # New Journey, Standard
+    "legend-of-kilix": ("enter", "enter"),               # New Journey, slot 1
+    "pleb-tower": ("enter", "enter", "enter"),           # Deploy, Holdout, first map
+    "bashed-earth": ("enter", "enter", "enter"),         # Campaign, battle 1, briefing
+    "kilix-rancher": ("down", "enter", "enter"),         # New Ranch, keep the name
+    "tictactoe-gfx": ("enter", "down", "down", "down", "down", "enter"),  # New game, Start
+}
+# Sent once play has begun: each must be followed by a new frame.
+PROBE_KEYS = ("right", "left", "right")
+# The play run only waits until something happens, so on a busy machine it
+# is slower rather than wrong: how long a title, a reaction to a start key
+# and a frame after a probe key may take.
+PLAY_TITLE_WAIT = 20.0
+PLAY_REACT_WAIT = 5.0
+# The play run's window: 1210 x 820 pixels, not a multiple of 32 either way.
+PLAY_ROWS, PLAY_COLS = 41, 121
+# Audio players the SDK mixer tries; the play run finds stubs that fail.
+AUDIO_PLAYERS = ("pacat", "paplay", "pw-play", "pw-cat", "aplay")
+
+_KEY_CODES = {"esc": 27, "enter": 13, "tab": 9, "ctrl-c": 99, "ctrl-q": 113}
+_LEGACY = {"esc": b"\x1b", "enter": b"\r", "tab": b"\t", "ctrl-c": b"\x03", "ctrl-q": b"\x11"}
 _ARROWS = {"up": b"A", "down": b"B", "right": b"C", "left": b"D"}
 _APC = re.compile(rb"\x1b_G([^;\x1b]*)(?:;([^\x1b]*))?\x1b\\")
 _CSI = re.compile(rb"\x1b\[([?>=<]?)([0-9;:$]*)([ -/]*)([@-~])")
@@ -102,8 +152,10 @@ _VISIBLE = re.compile(rb"[\x21-\x7e\xc2-\xf4]")
 class FakeKittyTerminal:
     """The terminal side of a pty: answers the queries Kitty would answer."""
 
-    def __init__(self, master: int, *, first_graphics_delay: float = 0.0):
+    def __init__(self, master: int, *, first_graphics_delay: float = 0.0,
+                 rows: int = ROWS, cols: int = COLS):
         self.master = master
+        self.rows, self.cols = rows, cols
         # Replies wait in order, as a real terminal answers them; the first
         # graphics answer (and so everything after it) can be held back to
         # reproduce a slow terminal.
@@ -119,6 +171,11 @@ class FakeKittyTerminal:
     @property
     def keyboard_flags(self) -> int:
         return self.keyboard_stack[-1]
+
+    @property
+    def frames(self) -> int:
+        """Anything drawn so far: images and image edits, or visible text."""
+        return self.images + self.visible
 
     @property
     def drew(self) -> bool:
@@ -260,9 +317,9 @@ class FakeKittyTerminal:
             self.keyboard_stack[-1] = (flags if mode == 1 else current | flags
                                        if mode == 2 else current & ~flags)
         elif final == b"t" and not private:
-            report = {b"14": b"\x1b[4;%d;%dt" % (ROWS * CELL_H, COLS * CELL_W),
+            report = {b"14": b"\x1b[4;%d;%dt" % (self.rows * CELL_H, self.cols * CELL_W),
                       b"16": b"\x1b[6;%d;%dt" % (CELL_H, CELL_W),
-                      b"18": b"\x1b[8;%d;%dt" % (ROWS, COLS)}.get(params)
+                      b"18": b"\x1b[8;%d;%dt" % (self.rows, self.cols)}.get(params)
             if report:
                 self.reply(report)
         elif final == b"n" and not private and params == b"6":
@@ -320,11 +377,16 @@ class Result:
     note: str = ""
     tail: str = ""
     argv: list[str] = field(default_factory=list)
+    # --start: None when the game was not played (no start keys, or not
+    # asked), else whether it kept drawing once play began.
+    played: bool | None = None
+    start_keys: list[str] = field(default_factory=list)
+    play_note: str = ""
 
 
-def _set_size(fd: int) -> None:
+def _set_size(fd: int, rows: int = ROWS, cols: int = COLS) -> None:
     fcntl.ioctl(fd, termios.TIOCSWINSZ,
-                struct.pack("HHHH", ROWS, COLS, COLS * CELL_W, ROWS * CELL_H))
+                struct.pack("HHHH", rows, cols, cols * CELL_W, rows * CELL_H))
 
 
 def _pump(terminal: FakeKittyTerminal, master: int, seconds: float, pid: int) -> int | None:
@@ -439,6 +501,113 @@ def smoke(game: str, argv: list[str], *, cwd: str | None, env: dict[str, str],
         os.close(master)
 
 
+def _stop(pid: int, terminal: FakeKittyTerminal, master: int) -> None:
+    """End a game whatever state it is in (the play run grades no quit path)."""
+    try:
+        done, _ = os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:
+        return              # already reaped
+    if done:
+        return
+    for sig, wait in ((signal.SIGTERM, 3.0), (signal.SIGKILL, 2.0)):
+        try:
+            os.killpg(pid, sig) if _same_group(pid) else os.kill(pid, sig)
+        except OSError:
+            return
+        if _pump(terminal, master, wait, pid) is not None:
+            return
+    try:
+        os.waitpid(pid, 0)
+    except OSError:
+        pass
+
+
+def play_environment(env: dict[str, str], scratch: Path) -> dict[str, str]:
+    """``env`` with a throwaway HOME and XDG directories, and no audio."""
+    home = scratch / "home"
+    stubs = scratch / "no-audio"
+    stubs.mkdir(parents=True, exist_ok=True)
+    for name in AUDIO_PLAYERS:
+        stub = stubs / name
+        stub.write_text("#!/bin/sh\nexit 1\n")
+        stub.chmod(0o755)
+    play = dict(env, HOME=str(home), PATH=os.pathsep.join([str(stubs), env.get("PATH", os.defpath)]))
+    for name, sub in (("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"),
+                      ("XDG_STATE_HOME", "state"), ("XDG_CACHE_HOME", "cache")):
+        (home / sub).mkdir(parents=True, exist_ok=True)
+        play[name] = str(home / sub)
+    return play
+
+
+def play(result: Result, argv: list[str], *, cwd: str | None, env: dict[str, str],
+         seconds: float, start_keys: tuple[str, ...],
+         probe_keys: tuple[str, ...] = PROBE_KEYS) -> Result:
+    """Start play from the title and check that the game keeps drawing.
+
+    ``env`` should already be a throwaway profile (see ``play_environment``).
+    Sets ``result.played`` and, when it fails, ``result.play_note``."""
+    result.start_keys = list(start_keys)
+    result.played = False
+    pid, master = pty.fork()
+    if pid == 0:  # child: the pty is its controlling terminal
+        try:
+            _set_size(0, PLAY_ROWS, PLAY_COLS)
+            if cwd:
+                os.chdir(cwd)
+            os.execvpe(argv[0], argv, env)
+        except BaseException as exc:  # noqa: BLE001 - report and leave the child
+            os.write(2, f"games-launch-smoke: cannot start {argv[0]}: {exc}\n".encode())
+        os._exit(127)
+    terminal = FakeKittyTerminal(master, rows=PLAY_ROWS, cols=PLAY_COLS)
+
+    def react(limit: float) -> int | None:
+        """Pump until a new frame (or ``limit`` seconds); the exit status if it exits."""
+        mark, end, status = terminal.frames, time.monotonic() + limit, None
+        while status is None and terminal.frames == mark and time.monotonic() < end:
+            status = _pump(terminal, master, 0.1, pid)
+        return status
+
+    try:
+        deadline = time.monotonic() + max(seconds, PLAY_TITLE_WAIT)
+        status = None
+        while status is None and not terminal.drew and time.monotonic() < deadline:
+            status = _pump(terminal, master, 0.25, pid)
+        if status is None and terminal.drew:
+            status = _pump(terminal, master, 2.0, pid)     # let the title settle
+        if status is not None or not terminal.drew:
+            result.play_note = (f"exited ({status}) before its title" if status is not None
+                                else "drew no title")
+            return result
+        for key in start_keys:
+            terminal.reply(terminal.key(key))
+            status = react(PLAY_REACT_WAIT)
+            if status is None:
+                status = _pump(terminal, master, 1.2, pid)     # let the screen settle
+            if status is not None:
+                result.play_note = f"exited ({status}) after start key {key!r}"
+                return result
+        status = _pump(terminal, master, 2.0, pid)         # the first moments of play
+        if status is not None:
+            result.play_note = f"exited ({status}) as play began"
+            return result
+        for key in probe_keys:
+            mark = terminal.frames
+            terminal.reply(terminal.key(key))
+            status = react(PLAY_REACT_WAIT)
+            if status is not None:
+                result.play_note = f"exited ({status}) in play after {key!r}"
+                return result
+            if terminal.frames == mark:
+                result.play_note = (f"the picture froze in play: nothing drawn after {key!r} "
+                                    f"(start keys {', '.join(start_keys)})")
+                return result
+        result.played = True
+        return result
+    finally:
+        _stop(pid, terminal, master)
+        os.close(master)
+
+
 def _same_group(pid: int) -> bool:
     try:
         return os.getpgid(pid) == pid
@@ -472,6 +641,14 @@ def wsl_catalog(binary_dir: Path) -> list[dict]:
     return json.loads(path.read_text()) if path.is_file() else []
 
 
+def start_keys_for(game: str, aliases: tuple[str, ...] = ()) -> tuple[str, ...]:
+    """A game's way from its title into play (by id, then alias); empty if unknown."""
+    for name in (game, *aliases):
+        if name in START_KEYS:
+            return START_KEYS[name]
+    return ()
+
+
 def quit_keys_for(game: str, aliases: tuple[str, ...] = ()) -> tuple[str, ...]:
     """A game's own quit path (looked up by id, then by any alias), then the defaults."""
     for name in (game, *aliases):
@@ -503,11 +680,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--quit-keys", default="",
                         help="comma-separated keys to try (q, esc, y, enter, ctrl-c, ...)")
     parser.add_argument("--require-clean-quit", action="store_true")
+    parser.add_argument("--start", action="store_true",
+                        help="also start play (START_KEYS) in a throwaway profile and "
+                             "check the game keeps drawing")
+    parser.add_argument("--start-keys", default="",
+                        help="comma-separated keys from the title into play, for the named "
+                             "games (implies --start)")
     parser.add_argument("--reply-delay-ms", type=int, default=0,
                         help="hold the first graphics answer back this long, like a "
                              "terminal tab that is still opening")
     parser.add_argument("--json", type=Path, help="write the results here")
     args = parser.parse_args(argv)
+    if args.start_keys:
+        if not args.games:
+            parser.error("--start-keys: name the games it is for")
+        args.start = True
 
     aliases: dict[str, tuple[str, ...]] = {}
     if args.binary_dir:
@@ -559,12 +746,31 @@ def main(argv: list[str] | None = None) -> int:
         result = smoke(game, command, cwd=cwd, env=env, seconds=args.seconds,
                        quit_keys=keys, via=args.via,
                        reply_delay=args.reply_delay_ms / 1000)
+        start = tuple(k for k in args.start_keys.split(",") if k) or \
+            start_keys_for(game, aliases.get(game, ()))
+        if args.start and start and result.started:
+            if args.binary_dir or args.via == "binary":
+                play_command, play_cwd = command, cwd
+            else:
+                binary = installed_binary(KILIX_HOME, game)
+                play_command, play_cwd = ([binary], os.path.dirname(binary)) if binary else (None, None)
+            if play_command is None:
+                result.played, result.start_keys = False, list(start)
+                result.play_note = "not installed"
+            else:
+                with tempfile.TemporaryDirectory(prefix="games-play-") as scratch:
+                    play(result, play_command, cwd=play_cwd,
+                         env=play_environment(env, Path(scratch)),
+                         seconds=args.seconds, start_keys=start)
         results.append(result)
         verdict = "STARTED" if result.started else "FAILED"
         quit_text = (f"quit with {result.quit_key!r} -> {result.exit_status}" if result.quit_key
                      else f"exit {result.exit_status}")
+        play_text = ("" if result.played is None else
+                     "  played after " + ",".join(result.start_keys) if result.played else
+                     f"  PLAY FAILED: {result.play_note}")
         print(f"{game:32} {verdict:8} images={result.images:<5} {quit_text}"
-              + (f"  [{result.note}]" if result.note else ""), flush=True)
+              + (f"  [{result.note}]" if result.note else "") + play_text, flush=True)
         if not result.started and result.tail:
             print("    " + result.tail.replace("\n", "\n    "), flush=True)
     if args.json:
@@ -573,7 +779,8 @@ def main(argv: list[str] | None = None) -> int:
         print("games-launch-smoke: no games were checked", file=sys.stderr)
         return 1
     failed = [r for r in results if not r.started
-              or (args.require_clean_quit and not (r.clean and r.restored_screen))]
+              or (args.require_clean_quit and not (r.clean and r.restored_screen))
+              or r.played is False]
     return 1 if failed else 0
 
 

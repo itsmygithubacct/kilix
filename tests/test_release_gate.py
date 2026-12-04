@@ -35,22 +35,27 @@ def identity(**changes) -> dict:
     base = {"kilix_commit": "1" * 40, "clean": True, "content_commit": "2" * 40,
             "content_checked_out": True, "catalog_sha256": "3" * 64,
             "wsl_sources_sha256": "4" * 64, "games": dict(PINS),
-            "wsl_games": sorted(PINS), "version": "0.2.4~rc3"}
+            "wsl_games": sorted(PINS), "start_games": ["kilix-pong"],
+            "version": "0.2.4~rc3"}
     base.update(changes)
     return base
 
 
 def good_report() -> dict:
     ok = {"ok": True, "exit": 0, "quit": "q"}
+    played = {"played": True, "start": ["enter"]}
     return {
         "schema": gate.SCHEMA, "version": "0.2.4~rc3", "kilix_commit": "1" * 40, "clean": True,
         "content_commit": "2" * 40, "catalog_sha256": "3" * 64, "wsl_sources_sha256": "4" * 64,
         "options": {"seconds": 8.0, "reply_delay_ms": 1500, "require_clean_quit": True,
-                    "setup": True},
+                    "setup": True, "start": True},
         "started_at": "2026-12-03T10:00:00Z", "finished_at": "2026-12-03T10:10:00Z",
         "launcher": {"via": "launcher", "passed": True,
-                     "games": {game: dict(ok, pin=pin) for game, pin in PINS.items()}},
-        "wsl": {"via": "binary-dir", "passed": True, "games": {game: dict(ok) for game in PINS}},
+                     "games": {game: dict(ok, pin=pin, **(played if game == "kilix-pong" else {}))
+                               for game, pin in PINS.items()}},
+        "wsl": {"via": "binary-dir", "passed": True,
+                "games": {game: dict(ok, **(played if game == "kilix-pong" else {}))
+                          for game in PINS}},
         "passed": True,
     }
 
@@ -93,7 +98,8 @@ class VerdictTests(unittest.TestCase):
         for key, value, fragment in (("seconds", 6.0, "seconds"),
                                      ("reply_delay_ms", 0, "held graphics"),
                                      ("require_clean_quit", False, "clean quit"),
-                                     ("setup", False, "set the games up")):
+                                     ("setup", False, "set the games up"),
+                                     ("start", None, "start play")):
             with self.subTest(key=key):
                 report = good_report()
                 report["options"][key] = value
@@ -128,6 +134,28 @@ class VerdictTests(unittest.TestCase):
                 report = good_report()
                 report["launcher"]["games"]["kilix-pong"].update(change)
                 self.assertRefused(check(report), "kilix-pong did not start and quit cleanly")
+
+    def test_a_startable_game_must_have_been_played(self):
+        for section in ("launcher", "wsl"):
+            for change in ({"played": False, "play_note": "the picture froze in play"},
+                           {"played": None}):
+                with self.subTest(section=section, change=change):
+                    report = good_report()
+                    report[section]["games"]["kilix-pong"].update(change)
+                    self.assertRefused(check(report), f"{section}: kilix-pong was not started")
+        # A game with no known start key is checked to its title only, but a
+        # play run that was made and failed is never accepted.
+        report = good_report()
+        report["launcher"]["games"]["terminal-lander"].update(played=False, play_note="froze")
+        self.assertRefused(check(report), "terminal-lander was not started and played (froze)")
+
+    def test_the_start_games_come_from_the_smoke_scripts_table(self):
+        script = b"X = 1\nSTART_KEYS: dict = {'b': ('enter',), 'a': ('down', 'enter')}\n"
+        self.assertEqual(gate.start_games(script), ["a", "b"])
+        self.assertEqual(gate.start_games(b"START_KEYS = {}\n"), [])
+        self.assertEqual(gate.start_games(b"pass\n"), [])
+        self.assertIn("kilix-solitaire",
+                      gate.start_games((ROOT / "scripts" / "games-launch-smoke.py").read_bytes()))
 
     def test_a_game_off_its_catalog_pin_is_refused(self):
         report = good_report()
@@ -220,6 +248,7 @@ class SourceFixtureTests(unittest.TestCase):
         (self.repo / "debian/bundled-submodules").write_text("")
         shutil.copy(ROOT / "debian/make-source.sh", self.repo / "debian/make-source.sh")
         shutil.copy(ROOT / "scripts/release-gate.py", self.repo / "scripts/release-gate.py")
+        (self.repo / gate.SMOKE_SCRIPT).write_text("START_KEYS = {'kilix-pong': ('enter',)}\n")
         (self.repo / "windows/wsl/game-catalog.json").write_text(json.dumps(WSL_CATALOG))
         (self.repo / "windows/wsl/source-revisions.json").write_text("{}")
         (self.repo / "windows/wsl/source-archives.json").write_text("{}")
@@ -268,6 +297,7 @@ class SourceFixtureTests(unittest.TestCase):
         self.assertEqual(ident["games"], PINS)
         self.assertEqual(ident["wsl_games"], sorted(PINS))
         self.assertEqual(ident["version"], self.VERSION)
+        self.assertEqual(ident["start_games"], ["kilix-pong"])
         self.assertTrue(ident["clean"] and ident["content_checked_out"])
 
     def test_a_committed_report_clears_its_own_commit_and_the_next(self):

@@ -60,6 +60,22 @@ GAME = textwrap.dedent(r'''
     if mode == "ignore-keys":
         while True:
             select.select([], [], [], 1)
+    if mode in ("plays", "freezes"):
+        # Enter starts play; every key draws, except in play in "freezes".
+        in_play = False
+        while True:
+            select.select([fd], [], [])
+            chunk = os.read(fd, 64)
+            if b"\x1b[113u" in chunk:
+                out.write(b"\x1b[<u\x1b[?1049l"); out.flush()
+                sys.exit(0)
+            if b"\x1b[13u" in chunk:
+                in_play = True
+                with open(os.path.join(os.environ["HOME"], "started"), "w") as note:
+                    note.write(os.environ.get("XDG_DATA_HOME", "") + "\n")
+            elif in_play and mode == "freezes":
+                continue
+            out.write(b"\x1b_Ga=T,f=24,i=1,q=2,s=1,v=1;AAAA\x1b\\"); out.flush()
     data = b""
     while True:
         select.select([fd], [], [])
@@ -202,6 +218,70 @@ class SmokeVerdictTests(unittest.TestCase):
                              "--require-clean-quit", "terminal-lander"])
         self.assertEqual(status, 0)
         self.assertEqual(smoke.main(["--binary-dir", str(bindir), "missing"]), 1)
+
+    def play_game(self, mode, start_keys=("enter",)):
+        result = smoke.Result(game="fixture", via="binary")
+        scratch = Path(self.temp.name) / f"play-{mode}"
+        env = smoke.play_environment(self.env, scratch)
+        smoke.play(result, [sys.executable, str(self.game), mode], cwd=self.temp.name,
+                   env=env, seconds=4, start_keys=start_keys)
+        return result, scratch
+
+    def test_play_starts_the_game_in_a_throwaway_profile(self):
+        result, scratch = self.play_game("plays")
+        self.assertTrue(result.played, result)
+        self.assertEqual(result.start_keys, ["enter"])
+        # The game saw the scratch HOME and XDG dirs, never the real ones.
+        self.assertEqual((scratch / "home" / "started").read_text().strip(),
+                         str(scratch / "home" / "data"))
+
+    def test_a_game_that_stops_drawing_in_play_fails(self):
+        result, _ = self.play_game("freezes")
+        self.assertIs(result.played, False)
+        self.assertIn("froze in play", result.play_note)
+        self.assertIn("'right'", result.play_note)
+
+    def test_a_game_that_dies_on_its_start_key_fails(self):
+        result, _ = self.play_game("plays", start_keys=("q",))
+        self.assertIs(result.played, False)
+        self.assertIn("after start key 'q'", result.play_note)
+
+    def test_play_environment_stubs_the_audio_players(self):
+        env = smoke.play_environment({"PATH": "/usr/bin", "HOME": "/nowhere"},
+                                     Path(self.temp.name) / "p")
+        self.assertNotEqual(env["HOME"], "/nowhere")
+        for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"):
+            self.assertTrue(env[name].startswith(env["HOME"]) and Path(env[name]).is_dir())
+        stubs, rest = env["PATH"].split(os.pathsep, 1)
+        self.assertEqual(rest, "/usr/bin")
+        for player in smoke.AUDIO_PLAYERS:
+            self.assertTrue(os.access(Path(stubs) / player, os.X_OK))
+
+    def test_start_runs_from_main_and_a_freeze_fails_the_check(self):
+        bindir = Path(self.temp.name) / "bin"
+        bindir.mkdir()
+        for name, mode in (("kilix-solitaire", "freezes"), ("joustix", "plays"),
+                           ("chess-bash", "good")):
+            wrapper = bindir / name
+            wrapper.write_text(f"#!/bin/sh\nexec {sys.executable} {self.game} {mode}\n")
+            wrapper.chmod(0o755)
+        output = Path(self.temp.name) / "out.json"
+        status = smoke.main(["--binary-dir", str(bindir), "--seconds", "3", "--start",
+                             "--require-clean-quit", "--json", str(output),
+                             "kilix-solitaire", "joustix", "chess-bash"])
+        results = {r["game"]: r for r in __import__("json").loads(output.read_text())}
+        self.assertEqual(status, 1)
+        self.assertIs(results["kilix-solitaire"]["played"], False)
+        self.assertTrue(results["kilix-solitaire"]["clean"])   # the title run still quit
+        self.assertIs(results["joustix"]["played"], True)
+        self.assertEqual(results["joustix"]["start_keys"], list(smoke.START_KEYS["joustix"]))
+        self.assertIsNone(results["chess-bash"]["played"])      # no known start key
+        # Without --start nothing is played and the title check passes.
+        self.assertEqual(smoke.main(["--binary-dir", str(bindir), "--seconds", "3",
+                                     "kilix-solitaire"]), 0)
+        self.assertEqual(smoke.start_keys_for("kilix-lander", ("terminal-lander",)),
+                         smoke.START_KEYS["terminal-lander"])
+        self.assertEqual(smoke.start_keys_for("chess-bash"), ())
 
     def test_launch_environment_never_reaches_a_kilix_tab(self):
         with mock.patch.dict(os.environ, KITTY_LISTEN_ON="unix:@x", KITTY_WINDOW_ID="3",

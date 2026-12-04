@@ -7,7 +7,7 @@ checkout's Debian version, ``release-artifacts/<version>/games-smoke.json``.
 
 ``run``
     Runs ``scripts/games-launch-smoke.py --setup --seconds 8
-    --reply-delay-ms 1500 --require-clean-quit`` on this clean checkout,
+    --reply-delay-ms 1500 --require-clean-quit --start`` on this clean checkout,
     through ``kilix games play`` with the current profile. It then checks that
     each game's installed checkout is at its catalog pin. Unless ``--no-wsl``
     is given, it also builds the WSL companion's games from the archives
@@ -22,7 +22,8 @@ checkout's Debian version, ``release-artifacts/<version>/games-smoke.json``.
     are under ``release-artifacts/``; the same kilix-content commit and
     catalog bytes; the same WSL source pins; and every git catalog game at its
     pinned commit, each started, quit with status 0 on a key and restored the
-    terminal.
+    terminal; and every game the smoke script knows how to start
+    (``START_KEYS``) was started and kept drawing in play.
 
 With ``--committed`` (as ``make-source.sh`` calls it) the report must also be
 committed, so the package source carries it.
@@ -33,6 +34,7 @@ committed, so the package source carries it.
 from __future__ import annotations
 
 import argparse
+import ast
 import datetime as dt
 import hashlib
 import importlib.util
@@ -50,6 +52,7 @@ ARTIFACTS = "release-artifacts"
 REPORT_NAME = "games-smoke.json"
 CONTENT = "third_party/kilix-content"
 CATALOG = "src/kilix_content/catalog/plebian.json"
+SMOKE_SCRIPT = "scripts/games-launch-smoke.py"
 WSL_FILES = ("game-catalog.json", "source-revisions.json", "source-archives.json")
 MIN_SECONDS = 8.0
 MIN_REPLY_DELAY_MS = 1500
@@ -104,6 +107,15 @@ def wsl_ids(wsl_catalog: list[dict], ids) -> dict[str, str]:
     return mapping
 
 
+def start_games(script: bytes) -> list[str]:
+    """The games the smoke script's ``START_KEYS`` can start (read, not run)."""
+    for node in ast.parse(script).body:
+        target = node.targets[0] if isinstance(node, ast.Assign) else getattr(node, "target", None)
+        if isinstance(target, ast.Name) and target.id == "START_KEYS" and node.value is not None:
+            return sorted(ast.literal_eval(node.value))
+    return []
+
+
 def source_identity(root: Path) -> dict:
     """What a report must match: commit, content pin, catalog bytes, WSL pins."""
     commit = git(root, "rev-parse", "HEAD")
@@ -121,6 +133,10 @@ def source_identity(root: Path) -> dict:
         if name == "game-catalog.json":
             wsl_catalog = json.loads(data)
     games = catalog_games(catalog)
+    try:
+        startable = start_games(git_bytes(root, "show", f"HEAD:{SMOKE_SCRIPT}"))
+    except GateError:
+        startable = []
     return {
         "kilix_commit": commit,
         "clean": not dirty,
@@ -130,6 +146,7 @@ def source_identity(root: Path) -> dict:
         "wsl_sources_sha256": wsl.hexdigest(),
         "games": games,
         "wsl_games": sorted(set(wsl_ids(wsl_catalog, games).values())),
+        "start_games": startable,
         "version": debian_version(root),
     }
 
@@ -150,7 +167,8 @@ def _parse_time(value) -> dt.datetime | None:
     return stamp if stamp.tzinfo else None
 
 
-def _check_games(label: str, section, expected: dict[str, str | None]) -> list[str]:
+def _check_games(label: str, section, expected: dict[str, str | None],
+                 startable=()) -> list[str]:
     if not isinstance(section, dict) or not isinstance(section.get("games"), dict):
         return [f"{label}: no results"]
     problems = []
@@ -166,6 +184,9 @@ def _check_games(label: str, section, expected: dict[str, str | None]) -> list[s
         if not (entry.get("ok") is True and entry.get("exit") == 0 and entry.get("quit")):
             problems.append(f"{label}: {game} did not start and quit cleanly"
                             + (f" ({entry['note']})" if entry.get("note") else ""))
+        if entry.get("played") is False or (game in startable and entry.get("played") is not True):
+            problems.append(f"{label}: {game} was not started and played"
+                            + (f" ({entry['play_note']})" if entry.get("play_note") else ""))
         pin = expected[game]
         if pin is not None and entry.get("pin") != pin:
             problems.append(f"{label}: {game} ran {entry.get('pin') or 'no checkout'}, "
@@ -213,6 +234,8 @@ def check_report(report, identity: dict, *, now: dt.datetime, changed: list[str]
         problems.append("the run did not require a clean quit")
     if options.get("setup") is not True:
         problems.append("the run did not set the games up first")
+    if options.get("start") is not True:
+        problems.append("the run did not start play in the games")
     finished = _parse_time(report.get("finished_at"))
     if finished is None:
         problems.append("report has no finished_at time")
@@ -220,10 +243,11 @@ def check_report(report, identity: dict, *, now: dt.datetime, changed: list[str]
         problems.append(f"report finished_at {report['finished_at']} is in the future")
     elif now - finished > dt.timedelta(days=max_age_days):
         problems.append(f"report from {report['finished_at']} is older than {max_age_days:g} days")
-    problems += _check_games("launcher", report.get("launcher"), identity["games"])
+    startable = set(identity.get("start_games", ()))
+    problems += _check_games("launcher", report.get("launcher"), identity["games"], startable)
     if require_wsl or report.get("wsl") is not None:
         problems += _check_games("wsl", report.get("wsl"),
-                                 {game: None for game in identity["wsl_games"]})
+                                 {game: None for game in identity["wsl_games"]}, startable)
     if report.get("passed") is not True:
         problems.append("report did not pass")
     return problems
@@ -271,9 +295,15 @@ def _load(name: str, path: Path):
 def _summary(raw: list[dict], pins: dict[str, str | None] | None = None) -> dict:
     games = {}
     for item in raw:
+        played = item.get("played")
         ok = bool(item["started"] and item["clean"] and item["restored_screen"]
-                  and item["exit_status"] == 0 and item["quit_key"])
+                  and item["exit_status"] == 0 and item["quit_key"] and played is not False)
         entry = {"ok": ok, "exit": item["exit_status"], "quit": item["quit_key"]}
+        if played is not None:
+            entry["played"] = played
+            entry["start"] = list(item.get("start_keys") or ())
+            if not played:
+                entry["play_note"] = item.get("play_note") or "failed"
         if pins is not None:
             entry["pin"] = pins.get(item["game"])
         if not ok:
@@ -314,7 +344,7 @@ def installed_pins(root: Path, games) -> dict[str, str | None]:
 
 def run_launcher(root: Path, games: dict[str, str], seconds: float, delay: int) -> dict:
     raw = _smoke(root, ["--setup", "--seconds", str(seconds), "--reply-delay-ms", str(delay),
-                        "--require-clean-quit", *games])
+                        "--require-clean-quit", "--start", *games])
     summary = _summary(raw, installed_pins(root, games))
     return {"via": "launcher", "games": summary,
             "passed": set(summary) == set(games) and all(
@@ -344,7 +374,8 @@ def run_wsl(root: Path, ids, seconds: float, delay: int, cache: Path) -> dict:
             (home / name).mkdir(parents=True)
         wanted = sorted(set(mapping.values()))
         raw = _smoke(root, ["--binary-dir", str(generation / "bin"), "--seconds", str(seconds),
-                            "--reply-delay-ms", str(delay), "--require-clean-quit", *wanted], env)
+                            "--reply-delay-ms", str(delay), "--require-clean-quit", "--start",
+                            *wanted], env)
     summary = _summary(raw)
     return {"via": "binary-dir", "games": summary,
             "passed": set(summary) == set(wanted) and all(e["ok"] for e in summary.values())}
@@ -370,7 +401,7 @@ def run(root: Path, path: Path | None, *, seconds: float, delay: int, wsl: bool,
         "catalog_sha256": before["catalog_sha256"],
         "wsl_sources_sha256": before["wsl_sources_sha256"],
         "options": {"seconds": seconds, "reply_delay_ms": delay,
-                    "require_clean_quit": True, "setup": True},
+                    "require_clean_quit": True, "setup": True, "start": True},
         "started_at": _now(),
     }
     report["launcher"] = run_launcher(root, before["games"], seconds, delay)

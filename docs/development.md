@@ -87,6 +87,7 @@ not that it starts. Before pinning a game, run the launch smoke check:
 python3 scripts/games-launch-smoke.py --setup            # every catalog game
 python3 scripts/games-launch-smoke.py kilix-pong pleb-tower --json result.json
 python3 scripts/games-launch-smoke.py --via binary       # installed binaries only
+python3 scripts/games-launch-smoke.py --setup --start    # also start play
 ```
 
 Each game runs through `kilix games play GAME` (or, with `--via binary`, as
@@ -110,6 +111,20 @@ of a WSL companion generation, built from the archives
 checks every game in `DIR/../game-catalog.json`. A game named by its Kilix
 catalog id (a wrapper alias) gets that id's quit path.
 
+`--start` also starts play, which a title screen alone does not prove: a
+game can draw its title and then freeze on New Game. For every game with a
+known way in from a fresh title (`START_KEYS` in the script, usually Enter
+on the first menu item), it runs the installed binary (or the
+`--binary-dir` wrapper) a second time with a throwaway HOME and XDG
+directories, so no real save or setting is read or written, and with the
+audio players replaced by stubs that fail, so nothing plays aloud. It sends
+the start keys, waits for play to begin, then sends a few arrow keys and
+fails the game if any of them is not followed by a new frame, or if the game
+exits. This run uses a 1210 x 820 pixel window, a width that is not a
+multiple of 32 (Kilix Solitaire's damage tracking froze at such widths).
+`--start-keys enter,enter GAME` tries a sequence for named games. When you
+find the way into a game that is not listed, add it to `START_KEYS`.
+
 ## Release checklist
 
 A Kilix release or release candidate is the Debian package built from a
@@ -130,7 +145,7 @@ gate sits. `make-source.sh` refuses to write the tree unless
    ```
 
    This is `scripts/games-launch-smoke.py --setup --seconds 8
-   --reply-delay-ms 1500 --require-clean-quit` over every git game in the
+   --reply-delay-ms 1500 --require-clean-quit --start` over every git game in the
    pinned catalog, through `kilix games play` with the current profile. Each
    installed checkout must be at its catalog pin. Then it builds every WSL
    companion game from its verified archives (`windows/wsl/catalog_sources`
@@ -149,7 +164,9 @@ answer, and was made on this source. That means the same Kilix commit, or
 one whose only later changes are under `release-artifacts/`. It also means
 the same kilix-content commit and catalog bytes and the same WSL source pins.
 Every catalog game must be listed at its pin, and each must have started,
-quit with status 0 on a key and restored the terminal. `--no-wsl` (on both
+quit with status 0 on a key and restored the terminal. Every game in the
+smoke script's `START_KEYS` must also have been started and kept drawing in
+play (`"played": true`), in both halves. `--no-wsl` (on both
 `run` and `verify`) leaves out the WSL half; a release report includes it.
 
 A development package of an `UNRELEASED` version that is not a bare release
