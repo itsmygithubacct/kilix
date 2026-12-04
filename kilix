@@ -3005,7 +3005,14 @@ def write_status(fd, text):
 
 def cmd_dictate(seconds, discard_on_interrupt=False):
     path = os.path.join(SESSION, "cli-%d.sock" % os.getpid())
-    server = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    # kilix-voiced connects to this receiver and sends each message (partials,
+    # the final, an error) as one record. Every kilix-voiced tries a seqpacket
+    # receiver first. A datagram receiver would cap a message at the host's
+    # datagram limit, 8 KiB on FreeBSD (net.local.dgram.maxdgram), far below a
+    # long transcript; a seqpacket record carries the daemon's whole 64 KiB.
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    # The daemon's one connection for this turn, once accepted.
+    peer = None
     status_line = open_status_line() if sys.stderr.isatty() else None
     # A closed tab or a kill must not leave the microphone open until the cap:
     # nobody is left to read the words, so the turn is aborted, not finished.
@@ -3032,6 +3039,8 @@ def cmd_dictate(seconds, discard_on_interrupt=False):
             shown = False
 
     def remove_receiver():
+        if peer is not None:
+            peer.close()
         server.close()
         try:
             os.unlink(path)
@@ -3047,6 +3056,9 @@ def cmd_dictate(seconds, discard_on_interrupt=False):
                 os.unlink(path)
             server.bind(path)
             os.chmod(path, 0o600)
+            # Listening before the request: the daemon connects while it
+            # accepts the turn, and the connection waits here until read.
+            server.listen(1)
             if signals.cancelled():
                 raise Cancelled()
             owned = True
@@ -3086,12 +3098,27 @@ def cmd_dictate(seconds, discard_on_interrupt=False):
                     raise Failed("could not stop dictation: %s" % error)
                 stop_requested = True
                 continue
-            if not signals.wait(server, min(0.25, final_deadline - now)):
+            if not signals.wait(server if peer is None else peer,
+                                min(0.25, final_deadline - now)):
+                continue
+            if peer is None:
+                try:
+                    peer, _address = server.accept()
+                except OSError:
+                    continue
                 continue
             try:
-                datagram = server.recv(65536, socket.MSG_DONTWAIT)
-            except OSError:
+                datagram = peer.recv(65536, socket.MSG_DONTWAIT)
+            except (BlockingIOError, InterruptedError):
                 continue
+            except OSError:
+                datagram = b""
+            if not datagram:
+                # The daemon ends its connection only after the turn's last
+                # message, so an end before a final or an error means the turn
+                # is gone: waiting on would only end in a timeout.
+                raise Failed("the voice daemon closed the dictation connection "
+                             "before it sent the words")
             try:
                 event = json.loads(datagram.decode("utf-8", "replace"))
             except ValueError:

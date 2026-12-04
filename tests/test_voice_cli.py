@@ -922,7 +922,7 @@ class VoiceCliTests(unittest.TestCase):
                           echo_mode=True, on_stop=None, on_dictate=None, drop_dictate_reply=False,
                           error_after=None, refuse_dictate=False, drop_first_abort_reply=False,
                           final_on_accept=None, partial_on_accept=None,
-                          final_words="slow words", refuse_stop=()):
+                          final_words="slow words", refuse_stop=(), hang_up_on_accept=False):
         """Answer the control socket as kilix-voiced does, recording each request.
 
         `dictate` is accepted and every stop acknowledged. With `final_after`,
@@ -941,6 +941,12 @@ class VoiceCliTests(unittest.TestCase):
         closes the first abort unanswered, after that many seconds if it is a
         number. Each stop's
         `sock` is taken out of its recorded request into `self.stop_scopes`.
+        As kilix-voiced does, a turn's messages go over one connection to its
+        receiver, tried as SOCK_SEQPACKET, then SOCK_DGRAM, then SOCK_STREAM;
+        the type that connected is appended to `self.receiver_kinds`, and the
+        connection closes after the turn's final or error. With
+        `hang_up_on_accept` it closes straight after the turn is accepted, with
+        nothing sent, as a daemon that loses the turn would.
         Returns the requests, an event set once a turn is accepted, and a
         close function; `self.received` is set once a `dictate` has been read.
         """
@@ -960,14 +966,47 @@ class VoiceCliTests(unittest.TestCase):
         accepted = threading.Event()
         stopping = threading.Event()
 
+        self.receiver_kinds = []
+        endpoints = {}
+        endpoints_lock = threading.Lock()
+
+        def endpoint(path):
+            """The turn's one connection to `path`, made as kilix-voiced makes it."""
+            with endpoints_lock:
+                if path not in endpoints:
+                    for kind in (socket.SOCK_SEQPACKET, socket.SOCK_DGRAM, socket.SOCK_STREAM):
+                        out = socket.socket(socket.AF_UNIX, kind)
+                        out.settimeout(1.0)
+                        try:
+                            out.connect(path)
+                        except OSError:
+                            out.close()
+                            continue
+                        endpoints[path] = out
+                        self.receiver_kinds.append(kind.name)
+                        break
+                    else:
+                        return None
+                return endpoints[path]
+
+        def hang_up(path):
+            with endpoints_lock:
+                out = endpoints.pop(path, None)
+            if out is not None:
+                out.close()
+
         def send_final(path, event=None):
-            out = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            event = event or {"final": final_words}
+            out = endpoint(path)
+            if out is None:
+                return
+            frame = json.dumps(event).encode()
             try:
-                out.sendto(json.dumps(event or {"final": final_words}).encode(), path)
+                out.send(frame + b"\n" if out.type == socket.SOCK_STREAM else frame)
             except OSError:
                 pass
-            finally:
-                out.close()
+            if "final" in event or "error" in event:
+                hang_up(path)
 
         def serve():
             receiver = None
@@ -1005,6 +1044,10 @@ class VoiceCliTests(unittest.TestCase):
                         # The client acts on a signal at the same points
                         # whether it lands before or after this reply is read.
                         accepted.set()
+                        if hang_up_on_accept:
+                            endpoint(receiver)
+                            hang_up(receiver)
+                            continue
                         if partial_on_accept is not None:
                             send_final(receiver, {"partial": partial_on_accept})
                         if final_on_accept is not None:
@@ -1052,6 +1095,8 @@ class VoiceCliTests(unittest.TestCase):
             worker.join(timeout=2)
             server.close()
             control_path.unlink(missing_ok=True)
+            for path in list(endpoints):
+                hang_up(path)
 
         self.addCleanup(close)
         self._close_fake_voice_daemon = close
@@ -1200,9 +1245,7 @@ def due(point, frame, event, arg):
     if point == "printing":
         return event == "c_call" and getattr(arg, "__name__", "") == "print"
     if point == "cleanup":
-        return (event == "call" and code.co_name == "close"
-                and code.co_filename.endswith("socket.py")
-                and frame.f_locals["self"].type == socket.SOCK_DGRAM)
+        return event == "call" and code.co_name == "remove_receiver"
     raise ValueError(point)
 
 def profile(frame, event, arg):
@@ -1431,10 +1474,9 @@ namespace["cmd_dictate"](int(seconds), discard == "1")
                 self.assertIn(message, result.stderr)
                 self.assertFalse(any(session.glob("cli-*.sock")))
 
-    # FreeBSD refuses a local datagram over net.local.dgram.maxdgram (8192
-    # bytes), so a final stays under it there; stdout_that_blocks blocks the
-    # write whatever its size.
-    WORDS_THAT_BLOCK = "word " * (6000 if sys.platform.startswith("linux") else 1500)
+    # 30,000 bytes: more than a pipe holds, and more than one local datagram
+    # carries on FreeBSD (8 KiB), which the seqpacket receiver does not need.
+    WORDS_THAT_BLOCK = "word " * 6000
 
     def stdout_that_blocks(self):
         """A stdout the client's words block on, and the Popen arguments for it.
@@ -1710,6 +1752,41 @@ exec(compile(source, "kilix-voice-client", "exec"), namespace)
 namespace["cmd_dictate"](30)
 """
 
+    def test_the_receiver_is_a_seqpacket_socket(self):
+        # kilix-voiced tries SOCK_SEQPACKET first; a datagram receiver capped
+        # every message at the host's datagram limit, 8 KiB on FreeBSD.
+        self.install_fake_daemon()
+        self.fake_voice_daemon(final_on_accept="short words")
+        result = self.run_kilix("dictate", "--seconds", "5", check=False)
+        self.assertEqual((result.returncode, result.stdout), (0, "short words\n"), result.stderr)
+        self.assertEqual(self.receiver_kinds, ["SOCK_SEQPACKET"])
+
+    def test_a_final_over_a_freebsd_datagram_reaches_the_caller(self):
+        # About 4,000 words, 20 KB: refused as one datagram on FreeBSD
+        # (net.local.dgram.maxdgram 8192), carried as one seqpacket record.
+        words = " ".join("w%d" % n for n in range(4000))
+        self.assertGreater(len(json.dumps({"final": words})), 8192 * 2)
+        self.install_fake_daemon()
+        self.fake_voice_daemon(final_on_accept=words)
+        result = self.run_kilix("dictate", "--seconds", "5", check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, words + "\n")
+
+    def test_a_daemon_that_ends_the_connection_first_fails_at_once(self):
+        # The daemon closes a turn's connection only after its last message, so
+        # an end before the words is a failure now, not a wait for the timeout.
+        self.install_fake_daemon()
+        requests, _accepted, _close = self.fake_voice_daemon(hang_up_on_accept=True)
+        started = time.monotonic()
+        result = self.run_kilix("dictate", "--seconds", "20", check=False)
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("closed the dictation connection before it sent the words", result.stderr)
+        # The turn may still be held: it is aborted, naming this receiver.
+        self.assertEqual(requests[1], {"op": "stop-dictation", "mode": "abort"})
+        self.assertEqual(self.stop_scopes, [requests[0]["sock"]])
+        self.assertFalse(self.receiver_present())
+
     def test_a_receiver_left_by_an_earlier_process_is_replaced(self):
         # A client killed outright leaves its receiver behind, and a later one
         # can get the same PID. Unless the client removes the stale socket
@@ -1809,10 +1886,12 @@ namespace["cmd_dictate"](30)
         self.install_fake_daemon()
         requests, _accepted, _close = self.fake_voice_daemon(drop_dictate_reply=True)
         pane = self.voice_session / "dictate-3.sock"
-        receiver = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        # As the kitty fork makes a pane's receiver: a listening seqpacket socket.
+        receiver = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         self.addCleanup(receiver.close)
         receiver.bind(str(pane))
         os.chmod(pane, 0o600)
+        receiver.listen(1)
         result = self.run_kilix("dictate", "--pane", "3", check=False)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(requests, [{"op": "dictate", "sock": str(pane)},

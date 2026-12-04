@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import termios
+import time
 import types
 import unittest
 from unittest import mock
@@ -684,6 +685,79 @@ class VoiceSegmentTests(unittest.TestCase):
             self.assertEqual(set(request), {"op", "sock"})
             self.assertEqual(request["op"], "dictate")
             self.voice._finish_dictation()
+
+    def _connect_as_kilix_voiced(self, path):
+        """Connect to a receiver as kilix-voiced does: seqpacket, then datagram, then stream."""
+        for kind in (socket.SOCK_SEQPACKET, socket.SOCK_DGRAM, socket.SOCK_STREAM):
+            endpoint = socket.socket(socket.AF_UNIX, kind)
+            endpoint.settimeout(1.0)
+            try:
+                endpoint.connect(path)
+            except OSError:
+                endpoint.close()
+                continue
+            self.addCleanup(endpoint.close)
+            return endpoint
+        self.fail(f"no socket type connects to {path}")
+
+    def _begin_with_daemon(self, window_id, name):
+        """Begin a pane's dictation and return the daemon's connection to its receiver."""
+        session = Path(self.tmp.name) / name
+        with mock.patch.dict(
+                os.environ, {"KILIX_SESSION_HOME": str(session)}, clear=False), \
+                mock.patch.object(self.voice, "_availability", return_value={
+                    "speak": False, "dictate": True}), \
+                mock.patch.object(self.voice, "send_control", return_value={"ok": True}), \
+                mock.patch.object(self.voice, "ensure_voice_timer"), \
+                mock.patch.object(self.voice, "_invalidate"):
+            self.assertIsNone(self.voice.begin_dictation(window_id))
+        self.addCleanup(self.voice._finish_dictation)
+        return self._connect_as_kilix_voiced(self.voice.voice_state.dictation_path)
+
+    def _poll_until(self, done):
+        for _ in range(100):
+            self.voice.poll_dictation()
+            if done():
+                return
+            time.sleep(0.02)
+
+    def test_the_pane_receiver_is_a_seqpacket_socket(self):
+        # kilix-voiced tries SOCK_SEQPACKET first; a datagram receiver capped
+        # every message at the host's datagram limit, 8 KiB on FreeBSD.
+        endpoint = self._begin_with_daemon(81, "seqpacket-session")
+        self.assertEqual(endpoint.type, socket.SOCK_SEQPACKET)
+
+    def test_a_final_over_a_freebsd_datagram_reaches_the_pane(self):
+        # About 4,000 words, 20 KB: refused as one datagram on FreeBSD
+        # (net.local.dgram.maxdgram 8192), carried as one seqpacket record.
+        endpoint = self._begin_with_daemon(82, "large-final-session")
+        words = " ".join("w%d" % n for n in range(4000))
+        endpoint.send(json.dumps({"final": words}).encode())
+        with mock.patch.object(self.voice, "deliver_dictation") as deliver, \
+                mock.patch.object(self.voice, "send_control") as control, \
+                mock.patch.object(self.voice, "report_async_error") as error, \
+                mock.patch.object(self.voice, "_invalidate"):
+            self._poll_until(lambda: deliver.called)
+        deliver.assert_called_once_with(words)
+        error.assert_not_called()
+        control.assert_not_called()
+        self.assertFalse(self.voice.voice_state.listening)
+
+    def test_a_daemon_that_ends_the_connection_first_is_reported(self):
+        # kilix-voiced closes a turn's connection only after its last message:
+        # an end before the words is reported, and the turn stopped, at once.
+        endpoint = self._begin_with_daemon(83, "hangup-session")
+        endpoint.close()
+        with mock.patch.object(self.voice, "send_control") as control, \
+                mock.patch.object(self.voice, "report_async_error") as error, \
+                mock.patch.object(self.voice, "_invalidate"):
+            self._poll_until(lambda: error.called)
+        error.assert_called_once()
+        self.assertEqual(error.call_args.args[0], "Dictation failed")
+        self.assertIn("closed the dictation connection", error.call_args.args[1])
+        control.assert_called_once_with({"op": "stop-dictation"}, spawn=False)
+        self.assertFalse(self.voice.voice_state.listening)
+        self.assertIsNone(self.voice.voice_state.dictation_socket)
 
     def test_lost_dictation_ack_stops_a_possibly_open_microphone(self):
         session = Path(self.tmp.name) / "lost-ack-session"
