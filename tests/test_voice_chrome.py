@@ -1255,41 +1255,61 @@ class ToggleDictationTests(unittest.TestCase):
         select("")
         tab.new_window.assert_not_called()
         select(next(label.split(":")[0] for label in labels if "whisper-medium-en" in label))
-        self.assertEqual(tab.new_window.call_args.kwargs["cmd"][-3:],
-                         ["kilix", "whisper-medium-en", "faster-whisper-medium-en"])
+        cmd = tab.new_window.call_args.kwargs["cmd"]
+        self.assertEqual(cmd[-4:-1], ["kilix", "whisper-medium-en", "faster-whisper-medium-en"])
+        result = cmd[-1]
+        self.addCleanup(lambda: os.path.exists(result) and os.unlink(result))
+        self.assertTrue(os.path.isfile(result))
+        self.assertEqual(os.path.getsize(result), 0)
         # Run the overlay's real command line. The script lives inside the
         # kitty package, whose types.py must not shadow the standard library.
-        cmd = tab.new_window.call_args.kwargs["cmd"]
+        # A failed installer is a decline-shaped exit and marks nothing.
         self.assertEqual(cmd[:2], ["/usr/bin/python3", "-I"])
-        ran = subprocess.run([sys.executable, *cmd[1:3], "/bin/false", "whistle", "whistle"],
+        ran = subprocess.run([sys.executable, *cmd[1:3], "/bin/false", "whistle", "whistle", result],
                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
         self.assertEqual((ran.returncode, ran.stderr), (1, ""))
+        self.assertEqual(os.path.getsize(result), 0)
         finish, = overlay.actions_on_removal
-        closed = types.SimpleNamespace(child_died=True, child_exit_code=1)
-        finish(closed)
-        closed.child_exit_code = 0
+        # What kitty delivers when the overlay's pty closes before the child
+        # is reaped: child_died False, exit code unset. Only the marker counts.
+        closed = types.SimpleNamespace(child_died=False, child_exit_code=0)
         with mock.patch.object(self.voice, "stt_engine", return_value="whisper"), \
                 mock.patch.object(self.voice, "stt_model", return_value="whisper-medium-en"):
+            finish(closed)
+            self.voice.begin_dictation.assert_not_called()
+            self.assertFalse(os.path.exists(result))
+            with open(result, "w") as f:
+                f.write("ok\n")
             self.boss.active_window = None
             finish(closed)
             self.voice.begin_dictation.assert_not_called()
+            self.assertFalse(os.path.exists(result))
+            with open(result, "w") as f:
+                f.write("ok\n")
             self.boss.active_window = self.pane
             finish(closed)
         self.voice.begin_dictation.assert_called_once_with(7)
+        self.assertFalse(os.path.exists(result))
 
     def test_setup_requires_installer_success_and_explicit_consent(self):
         setup = importlib.import_module(self.voice.__package__ + ".kilix_dictation_setup")
-        for install, answer, expected in ((1, "y", 1), (0, "", 1), (0, "no", 1), (0, "yes", 0)):
-            with self.subTest(install=install, answer=answer), \
-                    mock.patch.object(setup.subprocess, "call", side_effect=[install, 0]) as run, \
+        cases = ((1, "y", 0, 1), (0, "", 0, 1), (0, "no", 0, 1), (0, "yes", 0, 0), (0, "yes", 1, 2))
+        for install, answer, stt, expected in cases:
+            with self.subTest(install=install, answer=answer, stt=stt), \
+                    tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(setup.subprocess, "call", side_effect=[install, stt]) as run, \
                     mock.patch("builtins.input", return_value=answer) as prompt:
-                self.assertEqual(setup.setup("kilix", "whistle", "whistle"), expected)
+                result = os.path.join(tmp, "setup.result")
+                open(result, "w").close()
+                self.assertEqual(setup.setup("kilix", "whistle", "whistle", result), expected)
                 calls = [mock.call(["kilix", "models", "install", "whistle"])]
-                if expected == 0:
+                if install == 0 and answer == "yes":
                     calls.append(mock.call(["kilix", "stt", "--install", "whistle",
                                             "--default", "whistle", "--grant-consent"]))
                 self.assertEqual(run.call_args_list, calls)
                 self.assertEqual(prompt.call_count, int(install == 0))
+                with open(result) as f:
+                    self.assertEqual(f.read(), "ok\n" if expected == 0 else "")
 
     def test_a_start_failure_is_shown(self):
         with mock.patch.object(self.voice, "begin_dictation", return_value="no mic"):
