@@ -1,18 +1,18 @@
 {
  "schema": "kilix-games-smoke/1",
  "version": "0.2.4~rc2+nvr1",
- "kilix_commit": "b496ac098c739d42cc5c97e99d4cc1ad0e0f2a54",
+ "kilix_commit": "a44eee768f37fe54f6b5128ff5b1dccd639ab9d4",
  "clean": true,
- "content_commit": "fa3c09cf4c80d79e929479aaa1b387f347d5bda4",
- "catalog_sha256": "7b1b4841ee8efc6990793f1c36f393c98553823af1e2e9d3a59356c7d7bc188b",
- "wsl_sources_sha256": "ed5ac816a53e584894ea979030ab342ef4ca5f68c50ba8479d63ee91a5ff443c",
+ "content_commit": "9952d5ec5ef45af13465a7d1ab05f7177a331249",
+ "catalog_sha256": "92ae018a594a1ac246f35e15e203dcee674bafb71f4f57d9893137bf7f166c63",
+ "wsl_sources_sha256": "7cdaa8d2f44745c8a14a32fe4b2a1f9407aa386c269b71d970f5fb32ce0a499a",
  "options": {
   "seconds": 8.0,
   "reply_delay_ms": 1500,
   "require_clean_quit": true,
   "setup": true
  },
- "started_at": "2026-12-03T22:58:57Z",
+ "started_at": "2026-12-04T01:49:16Z",
  "launcher": {
   "via": "launcher",
   "games": {
@@ -20,133 +20,133 @@
     "ok": true,
     "exit": 0,
     "quit": "enter",
-    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+    "pin": "1ce5cb578d6e24eb79e77dbc24be1b263a7bcfc4"
    },
    "kilix-jpak": {
     "ok": true,
     "exit": 0,
     "quit": "q",
-    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+    "pin": "1ce5cb578d6e24eb79e77dbc24be1b263a7bcfc4"
    },
    "kilix-rancher": {
     "ok": true,
     "exit": 0,
     "quit": "q",
-    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+    "pin": "1ce5cb578d6e24eb79e77dbc24be1b263a7bcfc4"
    },
    "kilix-pong": {
     "ok": true,
     "exit": 0,
     "quit": "enter",
-    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+    "pin": "1ce5cb578d6e24eb79e77dbc24be1b263a7bcfc4"
    },
    "solitaire": {
     "ok": true,
     "exit": 0,
     "quit": "q",
-    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+    "pin": "1ce5cb578d6e24eb79e77dbc24be1b263a7bcfc4"
    },
    "tictactoe-tui": {
     "ok": true,
     "exit": 0,
     "quit": "ctrl-c",
-    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+    "pin": "1ce5cb578d6e24eb79e77dbc24be1b263a7bcfc4"
    },
    "pleb-tower": {
     "ok": true,
     "exit": 0,
     "quit": "enter",
-    "pin": "0205806e36b312ab6b96674af1993c72f919b9f3"
+    "pin": "b1d043ff653cf24255ee93e33a3212feef11f678"
    },
    "kilix-lights": {
     "ok": true,
     "exit": 0,
     "quit": "q",
-    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+    "pin": "1ce5cb578d6e24eb79e77dbc24be1b263a7bcfc4"
    },
    "super-kilix": {
     "ok": true,
     "exit": 0,
     "quit": "q",
-    "pin": "242403025da5f1ccb473b52706a6473dbdab76c7"
+    "pin": "638a8cb53e3951132d761a492ef2c30f3d666ade"
    },
    "joustix": {
     "ok": true,
     "exit": 0,
     "quit": "enter",
-    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+    "pin": "1ce5cb578d6e24eb79e77dbc24be1b263a7bcfc4"
    },
    "chess-bash": {
     "ok": true,
     "exit": 0,
     "quit": "q",
-    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+    "pin": "1ce5cb578d6e24eb79e77dbc24be1b263a7bcfc4"
    },
    "kilix-fishtank": {
     "ok": true,
     "exit": 0,
     "quit": "q",
-    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+    "pin": "1ce5cb578d6e24eb79e77dbc24be1b263a7bcfc4"
    },
    "terminal-lander": {
     "ok": true,
     "exit": 0,
     "quit": "enter",
-    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+    "pin": "1ce5cb578d6e24eb79e77dbc24be1b263a7bcfc4"
    },
    "kitty-brokeout": {
     "ok": true,
     "exit": 0,
     "quit": "enter",
-    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+    "pin": "1ce5cb578d6e24eb79e77dbc24be1b263a7bcfc4"
    },
    "kilix-land": {
     "ok": true,
     "exit": 0,
     "quit": "q",
-    "pin": "98f2982038636852014ae928885f272143aca30e"
+    "pin": "75e4bde96ad586d598e1520ce7a738f5efc3ba88"
    },
    "kilix-minesweeper": {
     "ok": true,
     "exit": 0,
     "quit": "q",
-    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+    "pin": "1ce5cb578d6e24eb79e77dbc24be1b263a7bcfc4"
    },
    "kilix-solitaire": {
     "ok": true,
     "exit": 0,
     "quit": "q",
-    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+    "pin": "1ce5cb578d6e24eb79e77dbc24be1b263a7bcfc4"
    },
    "tictactoe-gfx": {
     "ok": true,
     "exit": 0,
     "quit": "enter",
-    "pin": "8aeab4ed55ceee7e17f20767ded49eedc36d0cb0"
+    "pin": "1ce5cb578d6e24eb79e77dbc24be1b263a7bcfc4"
    },
    "kilix-billiards": {
     "ok": true,
     "exit": 0,
     "quit": "q",
-    "pin": "e66a3ba105230b7f064cf50d49b25057a859a05b"
+    "pin": "f1dbfb6d9f196ff45b6b161eef21c1d9cac17791"
    },
    "kilix-pinball": {
     "ok": true,
     "exit": 0,
     "quit": "q",
-    "pin": "edd4c39dd2f8e962b0d1e9ddde1d42f2ca22ed55"
+    "pin": "16a08a9e9c7dadb694e755af0a8ab5af51479a07"
    },
    "kilix-hangman": {
     "ok": true,
     "exit": 0,
     "quit": "enter",
-    "pin": "cc76d86ff21a98e755047162ed0f7d9375bce3b2"
+    "pin": "d1cde080633b08b14485d45dd92ab392bb7d6046"
    },
    "screemage-nukem-dingie-gerbils": {
     "ok": true,
     "exit": 0,
     "quit": "enter",
-    "pin": "0f434df2d1c1bcc8764f18eaad302bf56cc7a7f7"
+    "pin": "7689b9200674bbaec264c7782e9e5e8aeec33b21"
    },
    "legend-of-kilix": {
     "ok": true,
@@ -158,7 +158,25 @@
     "ok": true,
     "exit": 0,
     "quit": "q",
-    "pin": "f6e9b9c11bb4706058bb7e84139a3581e64ec787"
+    "pin": "6e0b77ef24a9b6a4247a9c678613a9b661222864"
+   },
+   "kilix-fantasy": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q",
+    "pin": "06fddc5e60a82f5a22effcb5b68ba6ee7ed67ab7"
+   },
+   "pleb-bound": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q",
+    "pin": "a10254c69c4c12c427f6093b45db0d6f212a862b"
+   },
+   "chumrunner": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter",
+    "pin": "c10c4d457c36dba2cf07b723f954fe6d093927f5"
    }
   },
   "passed": true
@@ -176,12 +194,22 @@
     "exit": 0,
     "quit": "q"
    },
+   "chumrunner": {
+    "ok": true,
+    "exit": 0,
+    "quit": "enter"
+   },
    "joustix": {
     "ok": true,
     "exit": 0,
     "quit": "enter"
    },
    "kilix-billiards": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q"
+   },
+   "kilix-fantasy": {
     "ok": true,
     "exit": 0,
     "quit": "q"
@@ -242,6 +270,11 @@
     "quit": "enter"
    },
    "legend-of-kilix": {
+    "ok": true,
+    "exit": 0,
+    "quit": "q"
+   },
+   "pleb-bound": {
     "ok": true,
     "exit": 0,
     "quit": "q"
@@ -289,6 +322,6 @@
   },
   "passed": true
  },
- "finished_at": "2026-12-03T23:09:56Z",
+ "finished_at": "2026-12-04T02:18:30Z",
  "passed": true
 }
