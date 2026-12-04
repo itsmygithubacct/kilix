@@ -16,12 +16,14 @@
     "repository": "https://github.com/itsmygithubacct/kilix-games",
     "build_commands": [
       "make",
-      "cc"
+      "cc",
+      "python3"
     ],
     "packages": [
       "build-essential",
       "zlib1g-dev",
-      "pulseaudio-utils"
+      "pulseaudio-utils",
+      "python3"
     ],
     "description": "Play draw-one or draw-three Klondike in a curses terminal with mouse play, hints, undo and a neural player."
   },
@@ -383,12 +385,14 @@
     "repository": "https://github.com/itsmygithubacct/kilix-land",
     "build_commands": [
       "make",
-      "cc"
+      "cc",
+      "python3"
     ],
     "packages": [
       "build-essential",
       "zlib1g-dev",
-      "pulseaudio-utils"
+      "pulseaudio-utils",
+      "python3"
     ],
     "description": "Meet heroes from four Kilix games, take on their range trials, and tend a persistent conservatory plant."
   },
