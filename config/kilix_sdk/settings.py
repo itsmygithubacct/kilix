@@ -113,6 +113,9 @@ GAME_TOGGLE_IDS = (
     ("kilix-hangman", "Kilix Hangman"),
     ("screemage-nukem-dingie-gerbils", "Screemage Nukem Dingie Gerbils"),
     ("legend-of-kilix", "Legend of Kilix"),
+    ("kilix-fantasy", "Kilix Fantasy"),
+    ("pleb-bound", "Pleb-Bound"),
+    ("chumrunner", "Chumrunner"),
 )
 
 

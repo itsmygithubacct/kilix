@@ -31,6 +31,9 @@ CHECKS = {
     'kilix-solitaire': ['--rules-test'],
     'tictactoe-gfx': ['--rules-test'],
     'legend-of-kilix': ['--selftest'],
+    'kilix-fantasy': ['--selftest'],
+    'pleb-bound': ['--selftest'],
+    'chumrunner': ['--selftest'],
 }
 SOUND = {'kilix-lander', 'joustix', 'kilix-brokeout', 'kilix-lights', 'kilix-jpak',
          'kilix-pong', 'chess-bash', 'kilix-fishtank', 'super-kilix', 'pleb-plant-grower'}

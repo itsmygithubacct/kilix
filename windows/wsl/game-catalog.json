@@ -634,5 +634,83 @@
     "probe": [
       "--selftest"
     ]
+  },
+  {
+    "name": "kilix-fantasy",
+    "source": "kilix-fantasy",
+    "executable": "kilix-fantasy",
+    "aliases": [],
+    "category": "game",
+    "runtime": [
+      "wsl"
+    ],
+    "recipe": "game",
+    "title": "Kilix Fantasy",
+    "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
+    "repository": "https://github.com/itsmygithubacct/kilix-fantasy",
+    "build_commands": [
+      "make",
+      "cc",
+      "python3"
+    ],
+    "packages": [
+      "build-essential",
+      "zlib1g-dev",
+      "pulseaudio-utils",
+      "python3"
+    ],
+    "description": "Recruit twelve heroes and lead a four-member party across three changing worlds in Roads of the Last Atlas."
+  },
+  {
+    "name": "pleb-bound",
+    "source": "pleb-bound",
+    "executable": "pleb-bound",
+    "aliases": [],
+    "category": "game",
+    "runtime": [
+      "wsl"
+    ],
+    "recipe": "game",
+    "title": "Pleb-Bound",
+    "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
+    "repository": "https://github.com/itsmygithubacct/pleb-bound",
+    "build_commands": [
+      "make",
+      "cc",
+      "python3"
+    ],
+    "packages": [
+      "build-essential",
+      "zlib1g-dev",
+      "pulseaudio-utils",
+      "python3"
+    ],
+    "description": "Lead four suburban friends from Maple Loop to the Dead Letter Sea in a terminal RPG where you can talk your way out of fights."
+  },
+  {
+    "name": "chumrunner",
+    "source": "chumrunner",
+    "executable": "chumrunner",
+    "aliases": [],
+    "category": "game",
+    "runtime": [
+      "wsl"
+    ],
+    "recipe": "game",
+    "title": "Chumrunner",
+    "native_reason": "Uses POSIX terminal/game SDK APIs. Install and run in a WSL distribution; no native Windows binary is supplied.",
+    "repository": "https://github.com/itsmygithubacct/chumrunner",
+    "build_commands": [
+      "make",
+      "cc",
+      "python3"
+    ],
+    "packages": [
+      "build-essential",
+      "zlib1g-dev",
+      "pulseaudio-utils",
+      "python3"
+    ],
+    "description": "Lead a three-runner cyberpunk crew through tactical fights, matrix operations, and contracts that change who stays loyal."
   }
 ]
