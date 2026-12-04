@@ -5,6 +5,7 @@ import fcntl
 import os
 from pathlib import Path
 import secrets
+import shlex
 import shutil
 import signal
 import stat
@@ -113,9 +114,29 @@ def main():
         return prepare(installer,host,base,generations,source,config,model,size)
 
 
+# Linux renameat2(RENAME_EXCHANGE) swaps the new configuration in and hands back
+# the displaced one to check for a concurrent writer. FreeBSD's renameat2 has no
+# exchange (EINVAL), and the configuration is never replaced without one.
+ATOMIC_EXCHANGE = sys.platform.startswith('linux')
+
+
+def refuse_without_exchange(config):
+    raise ValueError(
+        'cannot update the detector selection in '+str(config)+' atomically: this host has '
+        'no atomic file exchange (RENAME_EXCHANGE; FreeBSD has none), and the configuration '
+        'is never replaced without one. Nothing was changed.\n'
+        'To update it, move the configuration aside, run the same install again, then copy '
+        'any other settings back from the set-aside file:\n'
+        '  mv '+shlex.quote(str(config))+' '+shlex.quote(str(config)+'.set-aside')+'\n'
+        'The old configuration is kept, not deleted.')
+
+
 def prepare(installer, host, base, generations, source, config, model, size):
     original = old_pointer(base)
     before = read_config(config)
+    if before is not None and not ATOMIC_EXCHANGE and \
+            new_config(before, base, original, base/'bin/kilix-yolox-detect') is not None:
+        refuse_without_exchange(config)  # before any generation is made
     generation = Path(tempfile.mkdtemp(prefix='gen-',dir=generations))
     marker = generation/'.cleanup-uncertain'
     child = None

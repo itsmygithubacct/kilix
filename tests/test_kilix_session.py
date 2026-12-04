@@ -24,6 +24,8 @@ import agent_trust
 import session_grid
 from kilix_session import Launch, inspect_run, launch, list_runs, plan, stop, wait
 from kilix_session.store import Files, SessionError, process_identity, run_files
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from _env_support import SYSTEM_PATH  # noqa: E402
 
 ENTRY = ROOT / "kilix-session"
 FAKE = r'''#!/usr/bin/env python3
@@ -81,7 +83,7 @@ class Fixture(unittest.TestCase):
             exe = self.bin / provider
             exe.write_text(FAKE)
             exe.chmod(0o755)
-        self.env = {"HOME": str(self.home), "PATH": str(self.bin) + ":/usr/bin:/bin",
+        self.env = {"HOME": str(self.home), "PATH": str(self.bin) + ':' + SYSTEM_PATH,
                     "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1",
                     "KILIX_STORAGE_HOME": str(self.base / "store"),
                     "KILIX_AGENT_RUNS_HOME": str(self.runs),
@@ -427,9 +429,12 @@ class InteractiveTests(Fixture):
             with self.subTest(provider=provider):
                 pid, master = os.forkpty()
                 if pid == 0:
-                    os.chdir(self.project)
-                    os.execve(sys.executable, [sys.executable, "-B", str(ENTRY), "launch", provider,
-                        "--foreground", "--prompt", "logout\nExact second line\n"], self.env)
+                    try:
+                        os.chdir(self.project)
+                        os.execve(sys.executable, [sys.executable, "-B", str(ENTRY), "launch", provider,
+                            "--foreground", "--prompt", "logout\nExact second line\n"], self.env)
+                    finally:
+                        os._exit(127)  # never return into the parent's test run
                 output, finished = b"", False
                 initial_terminal = termios.tcgetattr(master)
                 try:

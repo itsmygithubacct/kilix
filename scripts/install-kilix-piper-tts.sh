@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Install the pinned Piper runtime only when the user selects its TTS tier.
 set -euo pipefail
+# Locate portable.sh without dirname(1): callers may run this on a bare PATH.
+case "${BASH_SOURCE[0]}" in */*) . "${BASH_SOURCE[0]%/*}/portable.sh" ;; *) . ./portable.sh ;; esac
 umask 077
 
 KILIX_HOME="${KILIX_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -41,7 +43,7 @@ mkdir -p -- "$GPU_TERMINAL_SOURCE_HOME" "$root/generations"
 [ ! -e "$current" ] || [ -L "$current" ] \
   || fail 'the managed Piper current path is not a symlink'
 exec 9<"$root"
-flock 9
+kilix_lock_fd 9
 if [ -L "$current" ]; then
   previous="$(readlink -- "$current")"
   case "$previous" in "$root/generations/"*) ;; \
@@ -100,5 +102,5 @@ trap - EXIT
   || fail 'the pinned Piper command failed verification'
 link="$root/.current-$$"
 ln -s -- "$generation" "$link"
-mv -fT -- "$link" "$current" || fail 'could not publish the Piper runtime'
+kilix_mv_onto -f "$link" "$current" || fail 'could not publish the Piper runtime'
 printf 'kilix piper: runtime ready; model downloads when first selected\n' >&2

@@ -18,6 +18,8 @@
 #
 # Nothing is installed system-wide and nothing is installed as root.
 set -euo pipefail
+# Locate portable.sh without dirname(1): callers may run this on a bare PATH.
+case "${BASH_SOURCE[0]}" in */*) . "${BASH_SOURCE[0]%/*}/portable.sh" ;; *) . ./portable.sh ;; esac
 umask 077
 
 KILIX_HOME="${KILIX_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -76,7 +78,7 @@ case "$KILIX_YAMNET_DIR" in
   /*) ;;
   *) die "KILIX_YAMNET_DIR must be an absolute path: $KILIX_YAMNET_DIR" ;;
 esac
-yamnet_dir="$(realpath -m -- "$KILIX_YAMNET_DIR" 2>/dev/null)" \
+yamnet_dir="$(kilix_realpath_m "$KILIX_YAMNET_DIR" 2>/dev/null)" \
   || die "could not normalize KILIX_YAMNET_DIR=$KILIX_YAMNET_DIR"
 case "$yamnet_dir" in
   /|"$HOME"|"$GPU_TERMINAL_DATA_HOME")

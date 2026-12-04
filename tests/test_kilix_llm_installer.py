@@ -20,7 +20,7 @@ import unittest
 # The suite runs both as `discover -s tests` (bare module names) and as
 # `-m unittest tests.<module>` (package), so name this directory explicitly.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from _env_support import sandbox_env  # noqa: E402
+from _env_support import SYSTEM_PATH, sandbox_env  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -130,7 +130,7 @@ class PinnedCheckoutTests(unittest.TestCase):
                            KILIX_LLM_SOURCES=str(self.checkout.parent),
                            KILIX_LLM_REPO=str(self.root / "origin"),
                            KILIX_LLM_REF=self.revision,
-                           PATH=f"{self.tools}:/usr/bin:/bin")
+                           PATH=f"{self.tools}:{SYSTEM_PATH}")
         environment.update(overrides)
         return run([str(INSTALLER)], **environment)
 
@@ -170,7 +170,7 @@ class PinnedCheckoutTests(unittest.TestCase):
     def test_missing_uv_is_named_before_any_checkout_work(self):
         if any(os.path.exists(path) for path in ("/usr/bin/uv", "/bin/uv")):
             self.skipTest("uv is installed system-wide")
-        result = self.install(PATH="/usr/bin:/bin")
+        result = self.install(PATH=SYSTEM_PATH)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("uv is required", result.stderr)
         self.assertFalse(self.prefix.exists())

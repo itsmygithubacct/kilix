@@ -11,7 +11,7 @@ import importlib.util
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tests'))
-from _env_support import sandbox_env
+from _env_support import SYSTEM_PYTHON, sandbox_env
 
 
 class DesktopControlTests(unittest.TestCase):
@@ -63,7 +63,7 @@ class DesktopControlTests(unittest.TestCase):
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertFalse((root/'storage').exists())
             delegate=root/'delegate'
-            delegate.write_text('#!/usr/bin/python3\nimport json,sys\nprint(json.dumps(sys.argv[1:]))\n')
+            delegate.write_text('#!' + SYSTEM_PYTHON + '\nimport json,sys\nprint(json.dumps(sys.argv[1:]))\n')
             delegate.chmod(0o700)
             env['KILIX_DESKTOP_CLI']=str(delegate)
             argv=['--parse-only','keyboard','type','--text','$(literal); --yes "quoted"']

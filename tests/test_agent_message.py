@@ -14,6 +14,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "config"))
 import agent_message as am
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from _env_support import SYSTEM_PATH  # noqa: E402
 
 FOOTER = "  GPT-6-Astra max · ~/project · Follow repository commit rules"
 
@@ -109,7 +111,7 @@ class ClassifyTests(unittest.TestCase):
 
 class CommandLineTests(unittest.TestCase):
     def run_cli(self, *args, home):
-        env = {"PATH": "/usr/bin:/bin", "HOME": home, "XDG_STATE_HOME": home + "/state"}
+        env = {"PATH": SYSTEM_PATH, "HOME": home, "XDG_STATE_HOME": home + "/state"}
         return subprocess.run([str(ROOT / "kilix"), "agent-message", *args], env=env, cwd=home,
                               text=True, capture_output=True, timeout=30)
 

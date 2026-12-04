@@ -4,14 +4,17 @@ from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
+import sys
 import unittest
 
-from _env_support import sandbox_env
+from _env_support import SYSTEM_PATH, sandbox_env
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class BootstrapArchitectureTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'kitty publishes prebuilt bundles for Linux only; bootstrap.sh refuses other hosts before fetching')
     def test_arm64_uses_verified_arm64_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -27,7 +30,7 @@ class BootstrapArchitectureTests(unittest.TestCase):
             binary = root / 'bin'
             binary.mkdir()
             uname = binary / 'uname'
-            uname.write_text('#!/bin/sh\necho aarch64\n')
+            uname.write_text('#!/bin/sh\n[ "${1:-}" = -s ] && echo Linux || echo aarch64\n')
             uname.chmod(0o755)
             curl = binary / 'curl'
             curl.write_text('#!/bin/sh\n'
@@ -41,7 +44,7 @@ class BootstrapArchitectureTests(unittest.TestCase):
             storage = root / 'state'
             url_log = root / 'url.log'
             env = sandbox_env()
-            env.update(HOME=str(root), PATH=str(binary) + ':/usr/bin:/bin',
+            env.update(HOME=str(root), PATH=str(binary) + ':' + SYSTEM_PATH,
                        KILIX_STORAGE_HOME=str(storage),
                        KILIX_PREBUILT_VERSION='0.48.2',
                        KILIX_PREBUILT_SHA256=digest,
@@ -68,11 +71,11 @@ class BootstrapArchitectureTests(unittest.TestCase):
                 binary = root / 'bin'
                 binary.mkdir()
                 uname = binary / 'uname'
-                uname.write_text('#!/bin/sh\necho aarch64\n')
+                uname.write_text('#!/bin/sh\n[ "${1:-}" = -s ] && echo Linux || echo aarch64\n')
                 uname.chmod(0o755)
                 storage = root / 'state'
                 env = sandbox_env()
-                env.update(HOME=str(root), PATH=str(binary) + ':/usr/bin:/bin',
+                env.update(HOME=str(root), PATH=str(binary) + ':' + SYSTEM_PATH,
                            KILIX_STORAGE_HOME=str(storage), KILIX_PREBUILT_VERSION='0.48.2',
                            KILIX_PREBUILT_SHA256=digest)
                 result = subprocess.run(['bash', str(ROOT / 'bootstrap.sh')],

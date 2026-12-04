@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "config"))
 from test_pty_c1_fixes import TARGET, kill_request  # noqa: E402
 from test_pty_c3_fixes import ForkedCase  # noqa: E402
 import kilix_pty_request as module  # noqa: E402
+from _env_support import open_fd_count  # noqa: E402
 
 
 class StaleWaiterTests(ForkedCase):
@@ -46,38 +47,44 @@ class StaleWaiterTests(ForkedCase):
 
         owner = os.fork()
         if owner == 0:
-            self.direct("race", dispatch)
+            try:
+                self.direct("race", dispatch)
+            except BaseException:
+                os._exit(70)  # a child never returns into the parent's test run
             os._exit(0)
         waiter = newer = None
         try:
             self.wait_file(entered)
             waiter = os.fork()
             if waiter == 0:
-                # Stop after the wait loop's deadline check and before its flock: a stall long enough
-                # for the record to be forgotten and admitted again still ends in that flock.
-                original, original_flock = module.Store.owner_lock, fcntl.flock
-                state = {"opens": 0, "fd": None, "paused": False}
+                try:
+                    # Stop after the wait loop's deadline check and before its flock: a stall long enough
+                    # for the record to be forgotten and admitted again still ends in that flock.
+                    original, original_flock = module.Store.owner_lock, fcntl.flock
+                    state = {"opens": 0, "fd": None, "paused": False}
 
-                def tracked(instance, operation_id):
-                    descriptor = original(instance, operation_id)
-                    state["opens"] += 1
-                    if state["opens"] == 2:
-                        state["fd"] = descriptor
-                    return descriptor
+                    def tracked(instance, operation_id):
+                        descriptor = original(instance, operation_id)
+                        state["opens"] += 1
+                        if state["opens"] == 2:
+                            state["fd"] = descriptor
+                        return descriptor
 
-                def paused_flock(descriptor, mode):
-                    if descriptor == state["fd"] and not state["paused"] and mode & fcntl.LOCK_NB:
-                        state["paused"] = True
-                        opened.write_text(str(os.fstat(descriptor).st_ino))
-                        self.wait_file(resume)
-                    return original_flock(descriptor, mode)
-                with mock.patch.object(module.Store, "owner_lock", tracked), \
-                        mock.patch.object(fcntl, "flock", paused_flock), \
-                        mock.patch.object(module, "WAIT_FOR_OWNER", 20 if patient else 0.7):
-                    descriptors = len(os.listdir("/proc/self/fd"))
-                    result = self.direct("race", dispatch)
-                    leaked = len(os.listdir("/proc/self/fd")) - descriptors
-                (self.tmp / "stale-result").write_text(json.dumps([result, leaked]))
+                    def paused_flock(descriptor, mode):
+                        if descriptor == state["fd"] and not state["paused"] and mode & fcntl.LOCK_NB:
+                            state["paused"] = True
+                            opened.write_text(str(os.fstat(descriptor).st_ino))
+                            self.wait_file(resume)
+                        return original_flock(descriptor, mode)
+                    with mock.patch.object(module.Store, "owner_lock", tracked), \
+                            mock.patch.object(fcntl, "flock", paused_flock), \
+                            mock.patch.object(module, "WAIT_FOR_OWNER", 20 if patient else 0.7):
+                        descriptors = open_fd_count()
+                        result = self.direct("race", dispatch)
+                        leaked = open_fd_count() - descriptors
+                    (self.tmp / "stale-result").write_text(json.dumps([result, leaked]))
+                except BaseException:
+                    os._exit(70)  # a child never returns into the parent's test run
                 os._exit(0)
             self.wait_file(opened)
             release.touch()
@@ -93,11 +100,14 @@ class StaleWaiterTests(ForkedCase):
             os.utime(Path(store.path("admission")), (old, old))
             newer = os.fork()
             if newer == 0:
-                def new_dispatch(broker, request, state):
-                    new_entered.touch()
-                    self.wait_file(new_release)
-                    return 0, broker.envelope(result="verified_absent", request_sent=True, id=TARGET)
-                self.direct("race", new_dispatch)
+                try:
+                    def new_dispatch(broker, request, state):
+                        new_entered.touch()
+                        self.wait_file(new_release)
+                        return 0, broker.envelope(result="verified_absent", request_sent=True, id=TARGET)
+                    self.direct("race", new_dispatch)
+                except BaseException:
+                    os._exit(70)  # a child never returns into the parent's test run
                 os._exit(0)
             self.wait_file(new_entered)
             current_inode = path.with_suffix(".lock").stat().st_ino
@@ -212,12 +222,12 @@ class RecoveryTests(ForkedCase):
     def test_f1_a_failed_first_intent_write_does_not_leak_the_owner_descriptor(self):
         def failing(instance, operation_id, record):
             raise OSError(errno.ENOSPC, "injected")
-        before = len(os.listdir("/proc/self/fd"))
+        before = open_fd_count()
         calls = []
         with mock.patch.object(module.Store, "write", failing):
             code, first = self.command("leak", self.finished(calls))
         self.assertEqual((code, first["reason"], calls), (3, "store_unavailable", []))
-        self.assertEqual(len(os.listdir("/proc/self/fd")), before, "the owner lock descriptor leaked")
+        self.assertEqual(open_fd_count(), before, "the owner lock descriptor leaked")
         # Nothing is holding the lock any more, so the same process can retry normally.
         code, again = self.command("leak", self.finished(calls))
         self.assertEqual((code, again["result"], calls), (0, "verified_absent", ["leak"]))

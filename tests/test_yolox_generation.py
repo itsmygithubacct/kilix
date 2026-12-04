@@ -148,6 +148,8 @@ raise SystemExit(subprocess.run(cmd).returncode)
                 self.assertEqual(list((self.base/'.generations').glob('gen-*')),[])
                 self.assertEqual(subprocess.run([str(self.base/'bin/kilix-yolox-detect')],env=self.env).returncode,0)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'upgrading a selected detector exchanges the configuration with renameat2(RENAME_EXCHANGE), which FreeBSD lacks; there yolox-generation refuses first (test_upgrade_without_atomic_exchange_refuses_before_any_change)')
     def test_success_keeps_legacy_generation_and_selects_same_model(self):
         before=self.legacy_state()
         result=self.run_installer()
@@ -190,6 +192,8 @@ raise SystemExit(subprocess.run(cmd).returncode)
         self.assertEqual(conf.read_bytes(),before)
         self.assertTrue((self.base/'.current').is_symlink())
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'upgrading a selected detector exchanges the configuration with renameat2(RENAME_EXCHANGE), which FreeBSD lacks; there yolox-generation refuses first (test_upgrade_without_atomic_exchange_refuses_before_any_change)')
     def test_failed_later_upgrade_preserves_selected_generation(self):
         first=self.run_installer()
         self.assertEqual(first.returncode,0,first.stderr)
@@ -210,6 +214,8 @@ raise SystemExit(subprocess.run(cmd).returncode)
                 self.assertEqual(list((self.base/'.generations').glob('gen-*')),[selected])
                 self.assertEqual(self.run_installer('--check').returncode,0)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'upgrading a selected detector exchanges the configuration with renameat2(RENAME_EXCHANGE), which FreeBSD lacks; there yolox-generation refuses first (test_upgrade_without_atomic_exchange_refuses_before_any_change)')
     def test_requested_model_and_size_persist_across_later_upgrade(self):
         first=self.run_installer('--install',KILIX_YOLOX_MODEL='yolox_s',KILIX_YOLOX_SIZE='640')
         self.assertEqual(first.returncode,0,first.stderr)
@@ -223,6 +229,8 @@ raise SystemExit(subprocess.run(cmd).returncode)
         self.assertNotEqual(selected,first_generation)
         self.assertTrue((first_generation/'runtime.json').is_file())
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'upgrading a selected detector exchanges the configuration with renameat2(RENAME_EXCHANGE), which FreeBSD lacks; there yolox-generation refuses first (test_upgrade_without_atomic_exchange_refuses_before_any_change)')
     def test_interrupted_upgrade_keeps_previous_selection(self):
         for sig in (signal.SIGTERM,signal.SIGINT):
             with self.subTest(signal=sig):
@@ -248,6 +256,8 @@ raise SystemExit(subprocess.run(cmd).returncode)
                         os.killpg(process.pid,signal.SIGKILL)
                         process.communicate(timeout=5)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'upgrading a selected detector exchanges the configuration with renameat2(RENAME_EXCHANGE), which FreeBSD lacks; there yolox-generation refuses first (test_upgrade_without_atomic_exchange_refuses_before_any_change)')
     def test_concurrent_selection_change_refuses_activation(self):
         before=self.legacy_state();result=self.run_installer(PRIVATE_FAIL_STAGE='concurrent')
         self.assertNotEqual(result.returncode,0,result.stderr)
@@ -256,6 +266,8 @@ raise SystemExit(subprocess.run(cmd).returncode)
         self.assertFalse((self.base/'.current').exists())
         self.assertEqual((self.config/'kilix.env').read_text(),'KILIX_OBJECT_DETECTOR=concurrent-custom\n')
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'upgrading a selected detector exchanges the configuration with renameat2(RENAME_EXCHANGE), which FreeBSD lacks; there yolox-generation refuses first (test_upgrade_without_atomic_exchange_refuses_before_any_change)')
     def test_activation_failure_restores_previous_pointer_and_config(self):
         first=self.run_installer()
         self.assertEqual(first.returncode,0,first.stderr)
@@ -278,6 +290,8 @@ raise SystemExit(subprocess.run(cmd).returncode)
         # in case an already-started reader still holds that generation path.
         self.assertEqual(len(list((self.base/'.generations').glob('gen-*'))),2)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'upgrading a selected detector exchanges the configuration with renameat2(RENAME_EXCHANGE), which FreeBSD lacks; there yolox-generation refuses first (test_upgrade_without_atomic_exchange_refuses_before_any_change)')
     def test_config_change_at_exchange_is_restored(self):
         first=self.run_installer()
         self.assertEqual(first.returncode,0,first.stderr)
@@ -304,6 +318,8 @@ raise SystemExit(subprocess.run(cmd).returncode)
         self.assertEqual((self.base/'.current').resolve(strict=True),selected)
         self.assertEqual((selected/'runtime.json').read_bytes(),binding)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'upgrading a selected detector exchanges the configuration with renameat2(RENAME_EXCHANGE), which FreeBSD lacks; there yolox-generation refuses first (test_upgrade_without_atomic_exchange_refuses_before_any_change)')
     def test_concurrent_pointer_change_is_not_overwritten_on_failure(self):
         first=self.run_installer()
         self.assertEqual(first.returncode,0,first.stderr)
@@ -325,6 +341,27 @@ raise SystemExit(subprocess.run(cmd).returncode)
         self.assertEqual((self.config/'kilix.env').read_bytes(),config)
         self.assertTrue((old/'runtime.json').is_file())
 
+    def test_upgrade_without_atomic_exchange_refuses_before_any_change(self):
+        # Where renameat2 has no RENAME_EXCHANGE (FreeBSD), a selected detector's
+        # configuration is never replaced: the upgrade is refused before any
+        # generation is made, naming the way to update by hand.
+        before=self.legacy_state();config=(self.config/'kilix.env').read_bytes()
+        spec=importlib.util.spec_from_file_location('yolox_generation_no_exchange',ROOT/'scripts/yolox-generation.py')
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        argv=[str(ROOT/'scripts/yolox-generation.py'),str(ROOT/'scripts/install-yolox.sh'),
+              str(self.host),str(self.base),str(self.source),str(self.config/'kilix.env'),'yolox_nano','320']
+        with mock.patch.dict(os.environ,self.env,clear=True), mock.patch.object(sys,'argv',argv), \
+             mock.patch.object(module,'ATOMIC_EXCHANGE',False), \
+             mock.patch.object(module,'rename_flags',side_effect=AssertionError('rename attempted')):
+            with self.assertRaisesRegex(ValueError,'no atomic file exchange') as refused:
+                module.main()
+        self.assertIn('Nothing was changed',str(refused.exception))
+        self.assertIn('mv ',str(refused.exception))
+        self.assertEqual(self.legacy_state(),before)
+        self.assertEqual((self.config/'kilix.env').read_bytes(),config)
+        self.assertFalse(os.path.lexists(self.base/'.current'))
+        self.assertEqual(list((self.base/'.generations').glob('gen-*')),[])
+
     def test_print_ref_does_not_depend_on_runtime_pointer(self):
         (self.base/'.current').symlink_to('../invalid-selection')
         result=self.run_installer('--print-ref')
@@ -332,6 +369,8 @@ raise SystemExit(subprocess.run(cmd).returncode)
         self.assertRegex(result.stdout.strip(),r'^[0-9a-f]{40}$')
         self.assertEqual(os.readlink(self.base/'.current'),'../invalid-selection')
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'upgrading a selected detector exchanges the configuration with renameat2(RENAME_EXCHANGE), which FreeBSD lacks; there yolox-generation refuses first (test_upgrade_without_atomic_exchange_refuses_before_any_change)')
     def test_unsafe_source_overlap_and_alternates_refuse(self):
         before=self.legacy_state();config=(self.config/'kilix.env').read_bytes()
         result=self.run_installer('--install',KILIX_YOLOX_SRC=str(self.base))
@@ -352,6 +391,8 @@ raise SystemExit(subprocess.run(cmd).returncode)
         self.assertIn('escaping symlink',result.stderr)
         self.assertEqual((self.config/'kilix.env').read_bytes(),config)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'upgrading a selected detector exchanges the configuration with renameat2(RENAME_EXCHANGE), which FreeBSD lacks; there yolox-generation refuses first (test_upgrade_without_atomic_exchange_refuses_before_any_change)')
     def test_source_snapshot_checkout_does_not_run_user_git_hook(self):
         def git(*args):
             return subprocess.check_output(['git','-C',str(self.source),'-c','user.name=fixture',
@@ -385,6 +426,8 @@ raise SystemExit(subprocess.run(cmd).returncode)
         self.assertEqual((self.config/'kilix.env').read_bytes(),config)
         self.assertFalse((self.base/'.current').exists())
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'upgrading a selected detector exchanges the configuration with renameat2(RENAME_EXCHANGE), which FreeBSD lacks; there yolox-generation refuses first (test_upgrade_without_atomic_exchange_refuses_before_any_change)')
     def test_internal_preparation_cannot_mutate_selected_generation(self):
         result=self.run_installer()
         self.assertEqual(result.returncode,0,result.stderr)
@@ -396,6 +439,8 @@ raise SystemExit(subprocess.run(cmd).returncode)
         self.assertIn('selected generation in place',result.stderr)
         self.assertEqual((selected/'runtime.json').read_bytes(),binding)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'upgrading a selected detector exchanges the configuration with renameat2(RENAME_EXCHANGE), which FreeBSD lacks; there yolox-generation refuses first (test_upgrade_without_atomic_exchange_refuses_before_any_change)')
     def test_offline_wheel_inputs_require_pinned_hashes_and_no_index(self):
         wheelhouse=self.root/'wheelhouse';wheelhouse.mkdir()
         requirements=self.root/'requirements.txt'

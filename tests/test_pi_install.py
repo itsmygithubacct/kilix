@@ -185,6 +185,8 @@ class InstallTests(unittest.TestCase):
         self.assertIn("missing", err.getvalue())
         self.assertEqual(self._empty(), [])
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'Node.js publishes Linux tarballs only; pi install refuses elsewhere (pi_install._node_spec)')
     def test_missing_node_downloads_only_after_an_explicit_yes(self):
         events = []
 
@@ -212,6 +214,8 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(any(path.name.endswith(".tar.xz") or path.name.endswith(".tgz")
                              for path in self.home.rglob("*")))
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'Node.js publishes Linux tarballs only; pi install refuses elsewhere (pi_install._node_spec)')
     def test_assume_yes_shows_the_node_licence_before_the_runtime_download(self):
         events = []
 

@@ -208,6 +208,39 @@ Put `~/.local/gpu_terminal/sources/kilix` on your `PATH` (or
 
 The read-aloud tiers in the list above are described in [read-aloud-and-dictation.md](read-aloud-and-dictation.md#neural-read-aloud-tiers-and-the-speech-provider), and transcription and stem separation in [transcription-and-stems.md](transcription-and-stems.md).
 
+## FreeBSD
+
+Kilix builds and runs on FreeBSD 15 (amd64 and arm64) from the same checkout;
+there is no prebuilt engine, so build the fork. Install the packages either with
+the installer above (it uses `pkg` on FreeBSD) or with the meta-port in
+[`packaging/freebsd/kilix-deps`](../packaging/freebsd/kilix-deps), which also pulls
+in the Xvfb server and python-xlib the desktop's X11 apps use:
+
+```bash
+# from the Kilix checkout, as root (needs a ports tree in /usr/ports):
+cp -R packaging/freebsd/kilix-deps /usr/ports/x11/
+make -C /usr/ports/x11/kilix-deps install clean
+# then, as your user:
+~/.local/gpu_terminal/sources/kilix/kilix --build
+```
+
+The meta-port installs no Kilix files; the checkout stays per-user and updates
+itself. Its `DISTVERSION` follows Kilix releases.
+
+What differs on FreeBSD:
+
+- The engine builds with the base `cc`, and GNU make is `gmake`.
+- `kilix power` uses `shutdown(8)`, so reboot and power-off need the `operator`
+  group. Logout has no login-manager session to end.
+- FreeBSD has no atomic directory exchange. A first install of an app, game or
+  model works. Reinstalling or repairing one stops without changing anything
+  and names `kilix content set-aside PATH`, which moves the old tree aside
+  (kept, not deleted) so the same install can run again.
+- Not available: speech (the Vosk library is Linux-only), the GPU and ML
+  runtimes (Qwen, Whistle), and the Linux namespace sandbox the X11 tests use
+  (those tests are reported as skipped, by name).
+- The telemetry collector reads Linux `/proc`; on FreeBSD it reports no samples yet.
+
 ## Taskbar identity & icon
 
 kilix launches kitty with `--class kilix`, so its windows get their own

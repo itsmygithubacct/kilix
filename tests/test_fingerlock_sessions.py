@@ -514,6 +514,8 @@ class RestartTests(unittest.TestCase):
 
 
 class SleepClockTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'fingerlock is Linux-only (fprintd, polkit, logind, SO_PEERPIDFD); it refuses elsewhere')
     def test_sleep_offset_is_boottime_minus_monotonic(self):
         clocks = {time.CLOCK_BOOTTIME: 1030.0, time.CLOCK_MONOTONIC: 1000.0}
         with unittest.mock.patch.object(agentmod.time, "clock_gettime", side_effect=clocks.__getitem__):

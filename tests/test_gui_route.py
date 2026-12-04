@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'config'))
 import gui_route
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from _env_support import SYSTEM_PATH, SYSTEM_PYTHON  # noqa: E402
 
 
 class GuiRoute(unittest.TestCase):
@@ -23,13 +25,13 @@ class GuiRoute(unittest.TestCase):
         for name in ('kilix', 'firefox', 'evince', 'mpv', 'qemu-system-x86_64',
                      'cheese', 'xterm', 'gparted', 'kilix-amp', 'lxpolkit', 'python3'):
             script = self.bin / name
-            script.write_text('#!/usr/bin/python3\nimport json,os,sys\n'
+            script.write_text('#!' + SYSTEM_PYTHON + '\nimport json,os,sys\n'
                               'from pathlib import Path\n'
                               'Path(os.environ["RECORD"]).write_text(json.dumps(sys.argv))\n'
                               'Path(os.environ["RECORD"]+".env").write_text(json.dumps(dict(os.environ)))\n'
                               'raise SystemExit(23)\n')
             script.chmod(0o700)
-        self.env = dict(PATH=str(self.bin) + ':/usr/bin:/bin', HOME=str(self.root),
+        self.env = dict(PATH=str(self.bin) + ':' + SYSTEM_PATH, HOME=str(self.root),
                         DISPLAY=':321', RECORD=str(self.log),
                         XDG_DATA_HOME=str(self.root), XDG_DATA_DIRS=str(self.root),
                         KILIX_RUN_ALIASES='1')

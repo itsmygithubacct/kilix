@@ -13,6 +13,9 @@ import subprocess
 import tempfile
 import time
 import unittest
+import sys
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from _env_support import SYSTEM_BASH, SYSTEM_PATH  # noqa: E402
 
 RC = Path(__file__).resolve().parents[1] / 'config/kilix.bashrc'
 SHIFT = {'up': b'\x1b[1;2A', 'down': b'\x1b[1;2B', 'right': b'\x1b[1;2C', 'left': b'\x1b[1;2D'}
@@ -28,11 +31,14 @@ class ShiftArrows(unittest.TestCase):
             Path(home.name, '.inputrc').write_text(inputrc)
         pid, fd = pty.fork()
         if pid == 0:
-            os.environ.clear()
-            os.environ.update(HOME=home.name, PATH='/usr/bin:/bin', TERM='xterm-kitty')
-            if lang:
-                os.environ['LANG'] = lang
-            os.execv('/bin/bash', ['bash', '--noprofile', '--rcfile', str(RC), '-i'])
+            try:
+                os.environ.clear()
+                os.environ.update(HOME=home.name, PATH=SYSTEM_PATH, TERM='xterm-kitty')
+                if lang:
+                    os.environ['LANG'] = lang
+                os.execv(SYSTEM_BASH, ['bash', '--noprofile', '--rcfile', str(RC), '-i'])
+            finally:
+                os._exit(127)  # never return into the parent's test run
 
         def stop():
             os.kill(pid, signal.SIGKILL)
@@ -90,14 +96,21 @@ class ShiftArrows(unittest.TestCase):
                 self.assertEqual(self.run_line(PRINT + b'ab', b'\x1b[D', b'Z'), [b'aZb'])
 
     def test_no_terminal_means_no_bind_warnings(self):
-        with tempfile.TemporaryDirectory() as home:
-            result = subprocess.run(
+        # Output goes to files, not pipes: FreeBSD answers TIOCGPGRP on a pipe
+        # (its SIGIO owner, 0), so `bash -i` with stderr on a pipe takes itself
+        # for a background job on a terminal and stops with SIGTTIN.
+        with tempfile.TemporaryDirectory() as home, \
+                tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+            subprocess.run(
                 ['bash', '--noprofile', '--rcfile', str(RC), '-i', '-c', 'echo ok'],
-                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
-                env={'HOME': home, 'PATH': '/usr/bin:/bin', 'TERM': 'dumb'})
-        self.assertEqual(result.stdout, 'ok\n')
-        self.assertNotIn('bind', result.stderr)
-        self.assertNotIn('line editing', result.stderr)
+                stdin=subprocess.DEVNULL, stdout=out, stderr=err, timeout=30,
+                env={'HOME': home, 'PATH': SYSTEM_PATH, 'TERM': 'dumb'})
+            out.seek(0)
+            err.seek(0)
+            stdout, stderr = out.read().decode(), err.read().decode()
+        self.assertEqual(stdout, 'ok\n')
+        self.assertNotIn('bind', stderr)
+        self.assertNotIn('line editing', stderr)
 
 
 if __name__ == '__main__':

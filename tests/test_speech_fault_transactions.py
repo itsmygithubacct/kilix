@@ -18,6 +18,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'config'))
 from kilix_sdk import qwen_provider as provider, qwen_service as service
+sys.path.append(str(Path(__file__).resolve().parent))
+from _env_support import open_fd_count  # noqa: E402
 
 
 def selected_source(name, variable, revision):
@@ -73,7 +75,9 @@ class SpeechFaultTransactions(unittest.TestCase):
             self.assertEqual(path.read_bytes(), payload)
 
     def test_both_clients_refuse_provider_death_before_and_after_acceptance(self):
-        for kind in ('qwen', 'transcribe'):
+        # Qwen speech is Linux-only (a systemd user unit): elsewhere
+        # qwen_service.require_systemd_host refuses before any provider exists to lose.
+        for kind in ('qwen', 'transcribe') if sys.platform.startswith('linux') else ('transcribe',):
             for phase in ('submitted', 'accepted'):
                 with self.subTest(kind=kind, phase=phase), tempfile.TemporaryDirectory() as scratch:
                     api, protocol = peer_module(kind)
@@ -89,7 +93,7 @@ class SpeechFaultTransactions(unittest.TestCase):
                         if kind == 'qwen' else {'task': 'transcribe', 'language': 'en',
                         'output': 'json', 'audio_fd': 0, 'audio': {'media_type': 'audio/wav',
                         'byte_length': len(payload), 'sha256': hashlib.sha256(payload).hexdigest()}})
-                    before = len(os.listdir('/proc/self/fd'))
+                    before = open_fd_count()
                     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
                         listener.bind(str(root / api.SOCKET_NAME))
                         (root / api.SOCKET_NAME).chmod(0o600)
@@ -112,7 +116,7 @@ class SpeechFaultTransactions(unittest.TestCase):
                             if child.poll() is None:
                                 child.kill()
                             child.communicate(timeout=2)
-                    self.assertEqual(len(os.listdir('/proc/self/fd')), before)
+                    self.assertEqual(open_fd_count(), before)
                     self.assert_preserved(saved)
                     self.assertEqual(audio.read_bytes(), payload)
 
@@ -150,7 +154,7 @@ class SpeechFaultTransactions(unittest.TestCase):
             def write(path, payload):
                 if path.name == 'runtime-index.json' and isinstance(fault, OSError): raise fault
                 return real_write(path, payload)
-            before = len(os.listdir('/proc/self/fd'))
+            before = open_fd_count()
             with ExitStack() as stack:
                 for owner, name, value in (
                     (provider.paths, 'data_dir', lambda: str(root / 'data')),
@@ -171,15 +175,21 @@ class SpeechFaultTransactions(unittest.TestCase):
             self.assertEqual((managed / 'current').resolve(), previous)
             self.assertEqual(list(previous.parent.iterdir()), [previous])
             self.assertFalse(list(managed.glob('.current-*')))
-            self.assertEqual(len(os.listdir('/proc/self/fd')), before)
+            self.assertEqual(open_fd_count(), before)
             self.assert_preserved(saved)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'Qwen speech is Linux-only (its service is a systemd user unit); elsewhere qwen_service.require_systemd_host refuses it')
     def test_interrupted_runtime_staging_preserves_selection_and_receipts(self):
         self.prepare_fault(KeyboardInterrupt('owned interrupted staging'))
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'Qwen speech is Linux-only (its service is a systemd user unit); elsewhere qwen_service.require_systemd_host refuses it')
     def test_controlled_allocation_failure_preserves_selection_and_receipts(self):
         self.prepare_fault(MemoryError('owned allocation failure; not kernel OOM'))
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'Qwen speech is Linux-only (its service is a systemd user unit); elsewhere qwen_service.require_systemd_host refuses it')
     def test_runtime_index_disk_faults_preserve_selection_and_receipts(self):
         for code in (errno.ENOSPC, errno.EIO):
             with self.subTest(errno=code):
@@ -216,7 +226,7 @@ class SpeechFaultTransactions(unittest.TestCase):
                 def stage(_source, _ref, _prefix, destination, _env):
                     destination.mkdir(parents=True, mode=0o700)
                     (destination / 'fixture.py').write_text('# inert package\n')
-                before = len(os.listdir('/proc/self/fd'))
+                before = open_fd_count()
                 with patch.object(transcribe, 'managed_root', return_value=managed), \
                      patch.object(provider.paths, 'source_home', return_value=str(root / 'sources')), \
                      patch.object(provider.paths, 'kilix_home', return_value=str(ROOT)), \
@@ -232,9 +242,11 @@ class SpeechFaultTransactions(unittest.TestCase):
                 self.assertEqual((managed / 'current').resolve(), previous)
                 self.assertEqual(list(previous.parent.iterdir()), [previous])
                 self.assertFalse(list(managed.glob('.current-*')))
-                self.assertEqual(len(os.listdir('/proc/self/fd')), before)
+                self.assertEqual(open_fd_count(), before)
                 self.assert_preserved(saved)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'Qwen speech is Linux-only (its service is a systemd user unit); elsewhere qwen_service.require_systemd_host refuses it')
     def test_failed_or_interrupted_service_start_never_enables_or_changes_choices(self):
         faults = (subprocess.CalledProcessError(23, ['owned-fake-systemctl']),
                   subprocess.TimeoutExpired(['owned-fake-systemctl'], .1),

@@ -124,16 +124,21 @@ esac
 
 if [ "${1:-}" = power-controls ]; then
   shift
+  # The host's own python3, as kilix_system_python (defined further down) names it.
+  case "$(uname -s)" in
+    FreeBSD|DragonFly|NetBSD|OpenBSD|Darwin) _kilix_power_python=/usr/local/bin/python3 ;;
+    *) _kilix_power_python=/usr/bin/python3 ;;
+  esac
   if [ "${1:-}" = --native ]; then
     shift
-    exec /usr/bin/python3 -B "$KILIX_HOME/config/content_app.py" run kilix-power-controls -- --native "$@"
+    exec "$_kilix_power_python" -B "$KILIX_HOME/config/content_app.py" run kilix-power-controls -- --native "$@"
   fi
   case "${1:-}" in
     --help|-h|--version|--show)
-      exec /usr/bin/python3 -B "$KILIX_HOME/config/content_app.py" run kilix-power-controls -- "$@" ;;
+      exec "$_kilix_power_python" -B "$KILIX_HOME/config/content_app.py" run kilix-power-controls -- "$@" ;;
   esac
   exec "$KILIX_HOME/kilix" run --size 1000x720 \
-    /usr/bin/python3 -B "$KILIX_HOME/config/content_app.py" run kilix-power-controls -- --native "$@"
+    "$_kilix_power_python" -B "$KILIX_HOME/config/content_app.py" run kilix-power-controls -- --native "$@"
 fi
 # END TUI ROOT ARGUMENTS
 GPU_TERMINAL_SOURCE_HOME="${GPU_TERMINAL_SOURCE_HOME:-$HOME/.local/gpu_terminal/sources}"
@@ -278,6 +283,11 @@ case "${1:-}" in
     # `kilix llm` or `kilix llm lab` lists options and does not load a model.
     shift
     exec python3 -B "$KILIX_HOME/config/llm_lab.py" "$@" ;;
+  content)
+    # Installed-tree maintenance; `set-aside` is what a host without atomic
+    # directory exchange (FreeBSD) needs before a reinstall or repair.
+    shift
+    exec python3 -B "$KILIX_HOME/config/content_cli.py" "$@" ;;
   tmux)
     # Keep the interactive manager path; explicit control is headless and
     # runs before any engine/storage setup, with a mandatory socket.
@@ -340,11 +350,329 @@ EOF
     exit 1 ;;
 esac
 
+# --- Host portability -------------------------------------------------------
+# GNU userland (Linux) and the BSD userland (FreeBSD) answer the same questions
+# about files with different flags. Every call site below asks one of these
+# functions a question instead of spelling one userland's flags, so each answer
+# is chosen once, here. The external tools are still found on PATH by their
+# plain names, so a test that shadows `mv` or `stat` shadows it here too.
+# uname falls back to its absolute paths so a minimal PATH cannot quietly
+# select the GNU spellings on a BSD host.
+case "$(uname -s 2>/dev/null || /usr/bin/uname -s 2>/dev/null || /bin/uname -s 2>/dev/null || true)" in
+  FreeBSD|DragonFly|NetBSD|OpenBSD|Darwin) _kilix_userland=bsd ;;
+  *) _kilix_userland=gnu ;;
+esac
+
+# Owner uid of PATH (not following a final symlink).
+kilix_stat_uid() {
+  if [ "$_kilix_userland" = bsd ]; then stat -f '%u' -- "$1"; else stat -c '%u' -- "$1"; fi
+}
+
+# Permission bits of PATH in octal, as GNU `stat -c %a` prints them: no leading
+# zero, special bits only when set (700, 600, 1777, 4755).
+# With -L, of what a final symlink points to.
+kilix_stat_mode() {
+  local mode follow=()
+  if [ "${1:-}" = -L ]; then follow=(-L); shift; fi
+  if [ "$_kilix_userland" = bsd ]; then
+    mode="$(stat "${follow[@]}" -f '%Mp%Lp' -- "$1")" || return 1
+    case "$mode" in 0???) mode="${mode#0}" ;; esac
+    printf '%s\n' "$mode"
+  else
+    stat "${follow[@]}" -c '%a' -- "$1"
+  fi
+}
+
+# Size of PATH in bytes.
+kilix_stat_size() {
+  if [ "$_kilix_userland" = bsd ]; then stat -f '%z' -- "$1"; else stat -c '%s' -- "$1"; fi
+}
+
+# "<file type><TAB><device>:<inode>" of PATH, not following a final symlink.
+# The type's spelling is the host stat's own; the value is only ever compared
+# with another value taken on the same host.
+kilix_stat_type_identity() {
+  if [ "$_kilix_userland" = bsd ]; then
+    stat -f '%HT%t%d:%i' -- "$1"
+  else
+    stat -c '%F\t%d:%i' -- "$1"
+  fi
+}
+
+# uid:mode:link-count of PATH (not following a final symlink).
+kilix_stat_meta() {
+  local uid mode links
+  if [ "$_kilix_userland" = bsd ]; then
+    uid="$(stat -f '%u' -- "$1")" || return 1
+    mode="$(kilix_stat_mode "$1")" || return 1
+    links="$(stat -f '%l' -- "$1")" || return 1
+    printf '%s:%s:%s\n' "$uid" "$mode" "$links"
+  else
+    stat -c '%u:%a:%h' -- "$1"
+  fi
+}
+
+# device:inode of PATH; with -L, of what a final symlink points to.
+kilix_stat_identity() {
+  local follow=()
+  if [ "${1:-}" = -L ]; then follow=(-L); shift; fi
+  if [ "$_kilix_userland" = bsd ]; then
+    stat "${follow[@]}" -f '%d:%i' -- "$1"
+  else
+    stat "${follow[@]}" -c '%d:%i' -- "$1"
+  fi
+}
+
+# device:inode of the file open on descriptor FD of this shell. Linux exposes
+# it as /proc/$$/fd/FD. FreeBSD has neither /proc nor (without fdescfs mounted)
+# /dev/fd/N above 2, but base fstat(1) -n reports each descriptor's device (in
+# hex) and inode; printf %u turns the device into stat's unsigned decimal.
+kilix_fd_identity() {
+  local fd="$1" device inode
+  if [ "$_kilix_userland" = gnu ]; then
+    stat -Lc '%d:%i' -- "/proc/$$/fd/$fd"
+    return $?
+  fi
+  read -r device inode < <(fstat -n -p "$$" 2>/dev/null \
+    | awk -v fd="$fd" '$4 == fd { print $5, $6; exit }') || true
+  case "${device:-}" in 0x[0-9a-fA-F]*) ;; *) return 1 ;; esac
+  case "${inode:-}" in ''|*[!0-9]*) return 1 ;; esac
+  printf '%u:%s\n' "$device" "$inode"
+}
+
+# True when descriptor FD of this shell is open.
+kilix_fd_is_open() {
+  if [ "$_kilix_userland" = gnu ]; then
+    [ -e "/proc/$$/fd/$1" ]
+  else
+    { true >&"$1"; } 2>/dev/null || { true <&"$1"; } 2>/dev/null
+  fi
+}
+
+# The tool that takes an exclusive flock(2) on an open descriptor of this
+# shell: util-linux flock(1) on Linux, base lockf(1) on FreeBSD (its `fd` form
+# uses flock(2), so both interoperate with Python's fcntl.flock).
+kilix_lock_tool() {
+  if [ "$_kilix_userland" = bsd ]; then printf 'lockf\n'; else printf 'flock\n'; fi
+}
+kilix_lock_fd() {
+  if [ "$_kilix_userland" = bsd ]; then lockf -s "$1"; else flock "$1"; fi
+}
+# The same lock, but fail at once instead of waiting when it is held.
+kilix_lock_fd_try() {
+  if [ "$_kilix_userland" = bsd ]; then lockf -s -t 0 "$1"; else flock -n "$1"; fi
+}
+# The same lock, waiting at most SECONDS (a decimal is rounded up on BSD, whose
+# lockf takes whole seconds). Both tools exit 75 (EX_TEMPFAIL) when it is held
+# throughout, so a caller can tell contention from the tool's own failure.
+kilix_lock_fd_wait() {
+  local seconds="$1" fd="$2"
+  if [ "$_kilix_userland" = bsd ]; then
+    seconds="$(awk -v v="$seconds" 'BEGIN { w = int(v); if (w < v) w++; print w }')" || return $?
+    lockf -s -t "$seconds" "$fd"
+  else
+    flock -w "$seconds" -E 75 "$fd"
+  fi
+}
+
+# realpath -e: canonicalize PATH, failing unless every component exists. BSD
+# realpath already fails on a missing path; GNU needs -e for the last one.
+kilix_realpath_e() {
+  if [ "$_kilix_userland" = bsd ]; then realpath -- "$1"; else realpath -e -- "$1"; fi
+}
+
+# realpath -m: canonicalize PATH whether or not it, or any parent, exists.
+# Existing leading components are resolved physically; the rest lexically.
+kilix_realpath_m() {
+  local path="$1" resolved="" component
+  local -a parts
+  if [ "$_kilix_userland" = gnu ]; then
+    realpath -m -- "$path"
+    return $?
+  fi
+  case "$path" in /*) ;; *) path="$PWD/$path" ;; esac
+  IFS=/ read -r -a parts <<<"$path"
+  for component in "${parts[@]}"; do
+    case "$component" in
+      ''|.) continue ;;
+      ..) resolved="${resolved%/*}"; continue ;;
+    esac
+    resolved="$resolved/$component"
+    if [ -e "$resolved" ]; then
+      resolved="$(realpath -- "$resolved")" || return 1
+      [ "$resolved" != / ] || resolved=""
+    fi
+  done
+  printf '%s\n' "${resolved:-/}"
+}
+
+# realpath -m -s: normalize PATH lexically ("." and ".." components, repeated
+# and trailing slashes) without resolving any symlink and whether or not it exists.
+kilix_realpath_ms() {
+  local path="$1" resolved="" component
+  local -a parts
+  if [ "$_kilix_userland" = gnu ]; then
+    realpath -m -s -- "$path"
+    return $?
+  fi
+  case "$path" in /*) ;; *) path="$PWD/$path" ;; esac
+  IFS=/ read -r -a parts <<<"$path"
+  for component in "${parts[@]}"; do
+    case "$component" in
+      ''|.) continue ;;
+      ..) resolved="${resolved%/*}"; continue ;;
+    esac
+    resolved="$resolved/$component"
+  done
+  printf '%s\n' "${resolved:-/}"
+}
+
+# mv -T: rename SOURCE onto DEST itself, never into a directory DEST names. GNU
+# mv -T refuses a real directory at DEST; BSD mv -h stops a symlink DEST from
+# being followed, and the explicit check refuses the real directory.
+kilix_mv_onto() {
+  local _kilix_mv_flags=() source dest
+  if [ "${1:-}" = -f ]; then _kilix_mv_flags=(-f); shift; fi
+  source="$1" dest="$2"
+  if [ "$_kilix_userland" = gnu ]; then
+    mv -T "${_kilix_mv_flags[@]}" -- "$source" "$dest"
+    return $?
+  fi
+  if [ -d "$dest" ] && [ ! -L "$dest" ]; then
+    echo "mv: cannot overwrite directory '$dest' with '$source'" >&2
+    return 1
+  fi
+  mv -h "${_kilix_mv_flags[@]}" -- "$source" "$dest"
+}
+
+# Lower-case SHA-256 hex digest of FILE.
+kilix_sha256_tool() {
+  if [ "$_kilix_userland" = bsd ]; then printf '/sbin/sha256\n'; else printf 'sha256sum\n'; fi
+}
+kilix_sha256() {
+  local line
+  if [ "$_kilix_userland" = bsd ]; then
+    line="$(/sbin/sha256 -q -- "$1")" || return 1
+  else
+    line="$(sha256sum -- "$1")" || return 1
+    line="${line%% *}"
+  fi
+  printf '%s\n' "${line,,}"
+}
+
+# Print the resolved executable path of every process this user can see.
+kilix_process_executables() {
+  local proc_exe
+  if [ "$_kilix_userland" = bsd ]; then
+    # PID COMM OSREL PATH; kernel threads report "-".
+    procstat -h -b -a 2>/dev/null \
+      | awk '{ if (sub(/^ *[0-9]+ +[^ ]+ +[0-9]+ +/, "") && $0 != "-") print }'
+    return 0
+  fi
+  [ -d /proc ] || return 0
+  for proc_exe in /proc/[0-9]*/exe; do
+    [ -L "$proc_exe" ] || continue
+    readlink -f -- "$proc_exe" 2>/dev/null || true
+  done
+}
+# Bytes in sockaddr_un.sun_path, terminator included: 108 on Linux, 104 on the
+# BSDs. A socket path must be shorter than this.
+kilix_unix_socket_path_max() {
+  if [ "$_kilix_userland" = bsd ]; then printf '104\n'; else printf '108\n'; fi
+}
+# Format a Unix time (seconds) with a strftime FORMAT (leading "+" included).
+kilix_format_epoch() {
+  if [ "$_kilix_userland" = bsd ]; then date -r "$1" "$2"; else date -d "@$1" "$2"; fi
+}
+
+# Copy one filesystem entry, never following a symlink, keeping its mode and
+# times (GNU `cp -a --no-dereference`; BSD `cp -a` never dereferences).
+kilix_copy_entry() {
+  if [ "$_kilix_userland" = bsd ]; then
+    cp -a -- "$1" "$2"
+  else
+    cp -a --no-dereference -- "$1" "$2"
+  fi
+}
+
+# A token that names one incarnation of process PID: the same value for as long
+# as that process lives, a different one if the PID is reused. Fails when PID is
+# not running or is a zombie. Linux: the start tick, field 22 of /proc/PID/stat.
+# FreeBSD: ps(1)'s start time as epoch seconds. Numeric on both hosts; compare
+# only values read on the same host.
+kilix_process_start_token() {
+  local pid="$1" record state started
+  local -a fields=()
+  if [ "$_kilix_userland" = bsd ]; then
+    record="$(LC_ALL=C ps -ww -o state= -o lstart= -p "$pid" 2>/dev/null)" || return 1
+    read -r state started <<<"$record"
+    [ -n "${started:-}" ] || return 1
+    case "$state" in Z*) return 1 ;; esac
+    LC_ALL=C date -j -f '%a %b %e %T %Y' "$started" +%s 2>/dev/null || return 1
+    return 0
+  fi
+  [ -r "/proc/$pid/stat" ] || return 1
+  record=$(<"/proc/$pid/stat") || return 1
+  # comm can contain spaces and closing parentheses; fields follow the last ).
+  read -r -a fields <<<"${record##*) }"
+  [ "${fields[0]:-}" != Z ] && [ "${fields[0]:-}" != X ] || return 1
+  [[ "${fields[19]:-}" =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' "${fields[19]}"
+}
+# GNU make: `make` on Linux, the `gmake` package on FreeBSD (whose own make is
+# bmake, which has neither GNU syntax nor GNU long options).
+kilix_make_tool() {
+  if [ "$_kilix_userland" = bsd ]; then printf 'gmake\n'; else printf 'make\n'; fi
+}
+kilix_make() {
+  if [ "$_kilix_userland" = bsd ]; then gmake "$@"; else make "$@"; fi
+}
+# Copy FILE to DEST keeping its mode and times (GNU `--preserve=mode,timestamps`;
+# BSD `cp -p`, which also tries owner and group and stays silent when it can't).
+kilix_copy_mode_times() {
+  if [ "$_kilix_userland" = bsd ]; then
+    cp -p -- "$1" "$2"
+  else
+    cp --preserve=mode,timestamps -- "$1" "$2"
+  fi
+}
+
+# Regular files directly in DIR matching NAME: "MTIME PATH" lines (fractional
+# seconds, for sort -n), or just their sizes in bytes.
+kilix_find_mtime_paths() {
+  if [ "$_kilix_userland" = bsd ]; then
+    find "$1" -maxdepth 1 -type f -name "$2" -exec stat -f '%Fm %N' -- {} +
+  else
+    find "$1" -maxdepth 1 -type f -name "$2" -printf '%T@ %p\n'
+  fi
+}
+kilix_find_mtime_size_paths() {
+  if [ "$_kilix_userland" = bsd ]; then
+    find "$1" -maxdepth 1 -type f -name "$2" -exec stat -f '%Fm %z %N' -- {} +
+  else
+    find "$1" -maxdepth 1 -type f -name "$2" -printf '%T@ %s %p\n'
+  fi
+}
+kilix_find_sizes() {
+  if [ "$_kilix_userland" = bsd ]; then
+    find "$1" -maxdepth 1 -type f -name "$2" -exec stat -f '%z' -- {} +
+  else
+    find "$1" -maxdepth 1 -type f -name "$2" -printf '%s\n'
+  fi
+}
+
+# The host's own Python 3, outside any virtual environment: Debian's
+# /usr/bin/python3, or the python3 package's /usr/local/bin/python3 on FreeBSD.
+kilix_system_python() {
+  if [ "$_kilix_userland" = bsd ]; then printf '/usr/local/bin/python3\n'; else printf '/usr/bin/python3\n'; fi
+}
+# ---------------------------------------------------------------------------
+
 _kilix_validate_private_storage_layout() {
   local storage private home source
-  storage="$(realpath -m -- "$KILIX_STORAGE_HOME" 2>/dev/null)" || return 1
-  home="$(realpath -m -- "$HOME" 2>/dev/null)" || return 1
-  source="$(realpath -m -- "$KILIX_HOME" 2>/dev/null)" || return 1
+  storage="$(kilix_realpath_m "$KILIX_STORAGE_HOME" 2>/dev/null)" || return 1
+  home="$(kilix_realpath_m "$HOME" 2>/dev/null)" || return 1
+  source="$(kilix_realpath_m "$KILIX_HOME" 2>/dev/null)" || return 1
   if [ "$storage" = / ] || [ "$storage" = "$home" ] \
        || [ "$storage" = "$source" ]; then
     echo "kilix: refusing broad or source-tree storage root: $storage" >&2
@@ -362,7 +690,7 @@ _kilix_validate_private_storage_layout() {
                  "$KILIX_CACHE_HOME" "$KILIX_SESSION_HOME" \
                  "$KILIX_TELEMETRY_RUNTIME" "$KILIX_DATA_HOME" \
                  "$KILIX_BUILD_DIRECTORY"; do
-    private="$(realpath -m -- "$private" 2>/dev/null)" || return 1
+    private="$(kilix_realpath_m "$private" 2>/dev/null)" || return 1
     case "$private" in "$storage"/*) ;;
       *) echo "kilix: writable roots must be strict descendants of Kilix storage: $private" >&2
          return 1 ;;
@@ -380,13 +708,13 @@ _kilix_ensure_private_directory() {
   else
     mkdir -p -- "$path" || return 1
   fi
-  owner="$(stat -c '%u' -- "$path" 2>/dev/null)" || return 1
+  owner="$(kilix_stat_uid "$path" 2>/dev/null)" || return 1
   [ "$owner" = "$(id -u)" ] || {
     echo "kilix: $label directory is not owned by the current user: $path" >&2
     return 1
   }
-  chmod 0700 -- "$path" || return 1
-  mode="$(stat -c '%a' -- "$path" 2>/dev/null)" || return 1
+  chmod -- 0700 "$path" || return 1
+  mode="$(kilix_stat_mode "$path" 2>/dev/null)" || return 1
   [ "$mode" = 700 ] || {
     echo "kilix: $label directory is not mode 0700: $path" >&2
     return 1
@@ -397,8 +725,8 @@ _kilix_default_pty_broker_runtime() {
   local runtime="${XDG_RUNTIME_DIR:-}" owner mode
   if [ -n "$runtime" ] && [[ "$runtime" = /* ]] \
        && [ -d "$runtime" ] && [ ! -L "$runtime" ]; then
-    owner="$(stat -c '%u' -- "$runtime" 2>/dev/null || true)"
-    mode="$(stat -c '%a' -- "$runtime" 2>/dev/null || true)"
+    owner="$(kilix_stat_uid "$runtime" 2>/dev/null || true)"
+    mode="$(kilix_stat_mode "$runtime" 2>/dev/null || true)"
     if [ "$owner" = "$(id -u)" ] && [ "$mode" = 700 ]; then
       printf '%s\n' "$runtime/kilix-pty-broker"
       return 0
@@ -416,7 +744,7 @@ _kilix_validate_pty_broker_runtime() {
       return 1 ;;
   esac
   projected="$runtime/sessions/0123456789abcdef/control.sock"
-  if [ "${#projected}" -ge 108 ]; then
+  if [ "${#projected}" -ge "$(kilix_unix_socket_path_max)" ]; then
     echo "kilix: PTY broker socket path is too long (${#projected} bytes): $projected" >&2
     echo "kilix: set XDG_RUNTIME_DIR to a private short per-user runtime directory" >&2
     return 1
@@ -871,7 +1199,7 @@ _kilix_pty_cli() {
       runtime="${target:-$(_kilix_resolve_pty_broker_runtime)}" || return 1
       _kilix_validate_pty_broker_runtime "$runtime" || return 1
       if [ ! -d "$runtime" ] || [ -L "$runtime" ] \
-           || [ "$(stat -c '%u' -- "$runtime" 2>/dev/null)" != "$(id -u)" ]; then
+           || [ "$(kilix_stat_uid "$runtime" 2>/dev/null)" != "$(id -u)" ]; then
         echo "kilix pty: not a directory of yours: $runtime" >&2
         return 1
       fi
@@ -976,12 +1304,12 @@ _kilix_pty_journal_archive() (
   case "$budget" in ''|*[!0-9]*) budget=268435456 ;; esac
   [ "$budget" -gt 0 ] || return 0
   if [ -d "$reaped" ] && [ ! -L "$reaped" ] \
-       && [ "$(stat -c '%u' -- "$reaped" 2>/dev/null)" = "$(id -u)" ]; then
+       && [ "$(kilix_stat_uid "$reaped" 2>/dev/null)" = "$(id -u)" ]; then
     have=1
   fi
   [ "$have" = 1 ] || { [ -d "$dest" ] && [ ! -L "$dest" ]; } || return 0
-  command -v flock >/dev/null 2>&1 && command -v zstd >/dev/null 2>&1 || {
-    [ "$quiet" = 1 ] || echo "kilix: flock and zstd are required to archive PTY journals" >&2
+  command -v zstd >/dev/null 2>&1 || {
+    [ "$quiet" = 1 ] || echo "kilix: zstd is required to archive PTY journals" >&2
     return 0
   }
   _kilix_hold_lock "$KILIX_STATE_DIRECTORY/pty-journals.lock" || lockrc=$?
@@ -1037,8 +1365,8 @@ _kilix_pty_journal_archive() (
           tmp_meta=""
           if [ ! -f "$dest/$stem.meta" ]; then
             tmp_meta="$(mktemp "$dest/.$stem.meta.XXXXXX")" \
-              && _kilix_pty_archive_meta "$meta" "$id" "$started" "$(stat -c%s -- "$file")" \
-                   "$(stat -c%s -- "$target")" "$tmp_meta" \
+              && _kilix_pty_archive_meta "$meta" "$id" "$started" "$(kilix_stat_size "$file")" \
+                   "$(kilix_stat_size "$target")" "$tmp_meta" \
               && chmod 0600 "$tmp_meta" && mv -f -- "$tmp_meta" "$dest/$stem.meta" \
               || { [ -z "$tmp_meta" ] || rm -f -- "${tmp_meta:?}"; errors=$((errors + 1)); continue; }
           fi
@@ -1055,7 +1383,7 @@ _kilix_pty_journal_archive() (
            && timeout -k 2 "$zlimit" zstd -dcq --long=27 -- "$tmp" 2>/dev/null | cmp -s -- - "$file" \
            && chmod 0600 "$tmp" "$tmp_meta" \
            && touch -r "$file" "$tmp"; then
-        raw="$(stat -c%s -- "$file")"; packed="$(stat -c%s -- "$tmp")"
+        raw="$(kilix_stat_size "$file")"; packed="$(kilix_stat_size "$tmp")"
         _kilix_pty_archive_meta "$meta" "$id" "$started" "$raw" "$packed" "$tmp_meta"
         if mv -f -- "$tmp" "$target" \
              && mv -f -- "$tmp_meta" "$dest/$stem.meta" \
@@ -1091,9 +1419,9 @@ _kilix_pty_journal_archive() (
       # The reader never lists the IDs "." and "..": they are not ours to count or evict.
       [ "${BASH_REMATCH[1]}" != . ] && [ "${BASH_REMATCH[1]}" != .. ] || continue
       stem="${base%.journal.zst}"
-      size=$(stat -c%s -- "$file" 2>/dev/null || echo 0)
+      size=$(kilix_stat_size "$file" 2>/dev/null || echo 0)
       if [ -f "$dest/$stem.meta" ] && [ ! -L "$dest/$stem.meta" ]; then
-        size=$((size + $(stat -c%s -- "$dest/$stem.meta" 2>/dev/null || echo 0)))
+        size=$((size + $(kilix_stat_size "$dest/$stem.meta" 2>/dev/null || echo 0)))
       fi
       used=$((used + size))
       entries+=("${BASH_REMATCH[2]} $stem $size")
@@ -1194,8 +1522,8 @@ _kilix_transcript_pass() (
   [ -d "$dir" ] || return 0
   local recent="$dir/recent" archive="$dir/archive"
   local live compressed=0 moved=0 removed=0 errors=0 used file size name tmp
-  command -v flock >/dev/null 2>&1 || {
-    [ "$quiet" = 1 ] || echo "kilix: flock is required to prune transcripts" >&2
+  command -v "$(kilix_lock_tool)" >/dev/null 2>&1 || {
+    [ "$quiet" = 1 ] || echo "kilix: $(kilix_lock_tool) is required to prune transcripts" >&2
     return 0
   }
   local lockrc=0 zlimit
@@ -1247,7 +1575,7 @@ _kilix_transcript_pass() (
   done
 
   # 2. Over the recent budget, recompress oldest-first into the denser tier.
-  used=$(find "$recent" -maxdepth 1 -type f -name '*.log.zst' -printf '%s\n' \
+  used=$(kilix_find_sizes "$recent" '*.log.zst' \
     2>/dev/null | awk '{s+=$1} END {print s+0}')
   if [ "$used" -gt "$recent_budget" ]; then
     mkdir -p "$archive" && chmod 700 "$archive" 2>/dev/null
@@ -1255,7 +1583,7 @@ _kilix_transcript_pass() (
       [ "$used" -gt "$recent_budget" ] || break
       [ -n "$file" ] || break
       name="${file##*/}"; name="${name%.log.zst}"
-      size=$(stat -c%s "$file" 2>/dev/null || echo 0)
+      size=$(kilix_stat_size "$file" 2>/dev/null || echo 0)
       if [ "$archive_budget" -eq 0 ]; then
         rm -f -- "$file" && removed=$((removed + 1))
         used=$((used - size))
@@ -1278,19 +1606,19 @@ _kilix_transcript_pass() (
           errors=$((errors + 1))
         fi
       fi
-    done < <(find "$recent" -maxdepth 1 -type f -name '*.log.zst' -printf '%T@ %p\n' \
+    done < <(kilix_find_mtime_paths "$recent" '*.log.zst' \
       2>/dev/null | sort -n | cut -d' ' -f2-)
   fi
 
   # 3. Over the older budget too, the oldest history is dropped.
   if [ -d "$archive" ]; then
-    used=$(find "$archive" -maxdepth 1 -type f -name '*.log.zst' -printf '%s\n' \
+    used=$(kilix_find_sizes "$archive" '*.log.zst' \
       2>/dev/null | awk '{s+=$1} END {print s+0}')
     while [ "$used" -gt "$archive_budget" ]; do
-      file="$(find "$archive" -maxdepth 1 -type f -name '*.log.zst' -printf '%T@ %p\n' \
+      file="$(kilix_find_mtime_paths "$archive" '*.log.zst' \
         2>/dev/null | sort -n | head -1 | cut -d' ' -f2-)"
       [ -n "$file" ] || break
-      size=$(stat -c%s "$file" 2>/dev/null || echo 0)
+      size=$(kilix_stat_size "$file" 2>/dev/null || echo 0)
       rm -f -- "$file" && removed=$((removed + 1))
       used=$((used - size))
     done
@@ -1332,15 +1660,7 @@ _kilix_transcript_reap() {
 }
 
 _kilix_process_start_tick() {
-  local pid="$1" record
-  local -a fields=()
-  [ -r "/proc/$pid/stat" ] || return 1
-  record=$(<"/proc/$pid/stat") || return 1
-  # comm can contain spaces and closing parentheses; fields follow the last ).
-  read -r -a fields <<<"${record##*) }"
-  [ "${fields[0]:-}" != Z ] && [ "${fields[0]:-}" != X ] || return 1
-  [[ "${fields[19]:-}" =~ ^[0-9]+$ ]] || return 1
-  printf '%s\n' "${fields[19]}"
+  kilix_process_start_token "$1"
 }
 
 _kilix_transcript_reap_periodically() {
@@ -1442,8 +1762,8 @@ _kilix_init_user_config() {
   # at runtime, on every kilix call. -L reads the mode chmod would change: a
   # symlinked kitty.conf (dotfiles) is followed by both.
   for _private in "$_user_kitty" "$_user_env"; do
-    [ "$(stat -L -c '%a' -- "$_private" 2>/dev/null)" = 600 ] \
-      || chmod 600 -- "$_private" 2>/dev/null || true
+    [ "$(kilix_stat_mode -L "$_private" 2>/dev/null)" = 600 ] \
+      || chmod -- 600 "$_private" 2>/dev/null || true
   done
 
   # Refresh managed symlinks on every launch so moving/reinstalling the checkout
@@ -1476,7 +1796,7 @@ _kilix_init_rc_password() {
     echo "kilix: refusing unsafe remote-control password file" >&2
     return 1
   fi
-  metadata="$(stat -c '%u:%a:%h' -- "$password_file" 2>/dev/null)" || return 1
+  metadata="$(kilix_stat_meta "$password_file" 2>/dev/null)" || return 1
   if [ "$metadata" != "$(id -u):600:1" ]; then
     echo "kilix: remote-control password file must be private" >&2
     return 1
@@ -1521,7 +1841,7 @@ _kilix_init_rc_password() {
   # Same content, same private regular file: keep it. The running terminal
   # watches this file too, and replacing it reloads its configuration.
   if [ -f "$config_file" ] && [ ! -L "$config_file" ] \
-      && [ "$(stat -c '%u:%a:%h' -- "$config_file" 2>/dev/null)" = "$(id -u):600:1" ] \
+      && [ "$(kilix_stat_meta "$config_file" 2>/dev/null)" = "$(id -u):600:1" ] \
       && cmp -s "$tmp" "$config_file"; then
     rm -f -- "$tmp"
   else
@@ -1653,8 +1973,8 @@ _kilix95_is_packaged_tree() {
   [ ! -e "$dir/.git" ] && [ ! -L "$dir/.git" ] || return 1
   [ -f "$dir/main.py" ] && [ ! -L "$dir/main.py" ] || return 1
   for path in "$dir" "$dir/main.py"; do
-    [ "$(stat -c %u "$path" 2>/dev/null)" = 0 ] || return 1
-    mode="$(stat -c %a "$path" 2>/dev/null)" || return 1
+    [ "$(kilix_stat_uid "$path" 2>/dev/null)" = 0 ] || return 1
+    mode="$(kilix_stat_mode "$path" 2>/dev/null)" || return 1
     # group and other write bits are the last two octal digits' 2 bit
     case "$mode" in
       *[2367][0-7]|*[0-7][2367]) return 1 ;;
@@ -1747,7 +2067,7 @@ _kilix_female02_present() {
   # for every speak. The catalog marker is the content-store onnx.
   local marker="$KILIX_DATA_HOME/desktop-apps/assets/kilix-female-02/kilix-female-02.onnx"
   [ -f "$marker" ] && [ ! -L "$marker" ] || return 1
-  [ "$(stat -c %s -- "$marker" 2>/dev/null || echo 0)" = 63522221 ]
+  [ "$(kilix_stat_size "$marker" 2>/dev/null || echo 0)" = 63522221 ]
 }
 _kilix_ensure_speech_voice() {
   _kilix_read_voice_config
@@ -2208,12 +2528,22 @@ SPAWN = os.environ.get("KILIX_VOICE_SPAWN") == "1"
 REPLY_TIMEOUT = 5.0
 SPAWN_TIMEOUT = 8.0
 MAX_REQUEST_BYTES = 192 * 1024
+# kilix-voice protocol 1.3: a request of one unaided local record (64 KiB,
+# FreeBSD's SOCK_SEQPACKET receive space) or more is announced with a `ready`
+# record so the daemon can make room on this connection before it is sent. A
+# record that fills the receive space may have been cut, so the daemon refuses
+# one of exactly that size unannounced.
+UNAIDED_RECORD_BYTES = 64 * 1024
 # A recognizer should never emit these, but stdout here is usually a live pane,
 # so a transcript is injected text like any other. Newlines survive because the
 # shell this prints into is not reading a command line; everything that could
 # move the cursor or introduce an escape sequence does not, including the 8-bit
 # CSI and OSC introducers in the C1 range.
 CONTROL_CHARACTERS = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]")
+
+
+class OlderDaemon(RuntimeError):
+    """The daemon predates `ready`; it hung up and reads large requests unannounced."""
 
 
 class AmbiguousRequest(RuntimeError):
@@ -2285,12 +2615,38 @@ def connect(signals=None):
             time.sleep(0.2)
 
 
-def request(client, message, signals=None):
+def announce(client, size):
+    """Ask the daemon for room for a `size`-byte request (protocol 1.3).
+
+    Nothing has been requested yet, so every failure here is a refusal, never
+    ambiguous. OlderDaemon when it does not know `ready`.
+    """
+    ready = (json.dumps({"op": "ready", "id": "", "v": "1.3", "bytes": size},
+                        separators=(",", ":")) + "\n").encode("utf-8")
+    try:
+        client.send(ready)
+        raw = client.recv(65536)
+        reply = json.loads(raw.decode("utf-8", "replace")) if raw else None
+    except (OSError, ValueError) as error:
+        raise RefusedRequest(
+            "the voice daemon did not answer the ready handshake: %s" % error
+        ) from error
+    if isinstance(reply, dict) and reply.get("ok") is True and reply.get("ready") is True:
+        return
+    if isinstance(reply, dict) and reply.get("code") == "unsupported":
+        raise OlderDaemon()
+    raise RefusedRequest(
+        "the voice daemon refused the ready handshake: %s"
+        % ((reply or {}).get("error") if isinstance(reply, dict) else "no reply"))
+
+
+def request(client, message, signals=None, announced=True):
     """Send one request and read its reply.
 
     With `signals`, an abort, or a Ctrl-C once a finish was asked for, ends
     the wait: a dictation cancel must not sit out a wedged daemon's reply
-    timeout.
+    timeout. `announced=False` sends a large request without `ready`, for a
+    daemon that predates it.
     """
     payload = (json.dumps(
         message, ensure_ascii=False, separators=(",", ":")) + "\n"
@@ -2300,12 +2656,21 @@ def request(client, message, signals=None):
             "the voice request is too large for one local control packet "
             "(%d bytes; limit %d). Read a smaller extent or shorter text."
             % (len(payload), MAX_REQUEST_BYTES))
+    if announced and len(payload) >= UNAIDED_RECORD_BYTES:
+        announce(client, len(payload))
     try:
-        client.sendall(payload)
+        # One request is one record. sendall() would split a short write into
+        # a second record; FreeBSD writes short instead of failing when the
+        # daemon's receive buffer is smaller than the request.
+        written = client.send(payload)
     except OSError as error:
         raise AmbiguousRequest(
             "the voice daemon connection failed during a %s request: %s"
             % (message["op"], error)) from error
+    if written != len(payload):
+        raise AmbiguousRequest(
+            "the voice daemon took only %d of %d bytes of a %s request"
+            % (written, len(payload), message["op"]))
     try:
         if signals is not None:
             deadline = time.monotonic() + (client.gettimeout() or REPLY_TIMEOUT)
@@ -2400,7 +2765,12 @@ def one_request(message, ambiguous_stop=None):
     try:
         client = connect()
         try:
-            return request(client, message)
+            try:
+                return request(client, message)
+            except OlderDaemon:
+                client.close()
+                client = connect()
+                return request(client, message, announced=False)
         except AmbiguousRequest as error:
             if ambiguous_stop is not None:
                 best_effort_stop(ambiguous_stop)
@@ -2443,6 +2813,16 @@ def cmd_stop():
 
 def cmd_status():
     reply = daemon_status()
+    if sys.argv[2:3] == ["protocol"]:
+        # "major.minor" of the running daemon; "unknown" from one too old to say.
+        protocol = reply.get("protocol")
+        major = protocol.get("major") if isinstance(protocol, dict) else None
+        minor = protocol.get("minor") if isinstance(protocol, dict) else None
+        if type(major) is int and type(minor) is int:
+            print("%d.%d" % (major, minor))
+        else:
+            print("unknown")
+        return
     if sys.argv[2:3] == ["summary"]:
         print("running", end="")
         retained = reply.get("retained_cleanup", [])
@@ -2848,7 +3228,7 @@ _kilix_voice_tool_state() {
 
 _kilix_voice_doctor() {
   local info server default_source default_sink library model cap tool
-  local effective_source effective_sink
+  local effective_source effective_sink protocol
   _kilix_read_voice_config
   cap="$_KILIX_VOICE_TTS_MAX_CHARS"
   [ "$cap" = unlimited ] || cap="$cap characters"
@@ -2933,6 +3313,19 @@ _kilix_voice_doctor() {
     printf 'speech model: not installed (%s)\n' "$model"
   fi
   printf 'daemon: %s (%s)\n' "$(_kilix_voice_daemon_state)" "$_KILIX_VOICE_CONTROL"
+  # Voice protocol 1.3 adds the `ready` handshake that lets speak send more
+  # than one 64 KiB local record (FreeBSD cuts longer ones). An older daemon
+  # still serves Linux, with speak falling back to unannounced records.
+  if protocol="$(_kilix_voice_request status protocol 2>/dev/null)"; then
+    case "$protocol" in
+      1.[0-2]|unknown)
+        printf '%s\n' \
+          "daemon protocol: $protocol (older than 1.3, which this kilix speaks)" \
+          "  Text over 64 KiB is sent the old way, which only Linux delivers whole." \
+          "  Update it: '$_self voice install', then '$_self voice stop' so the next request starts the new daemon." ;;
+      *) printf 'daemon protocol: %s\n' "$protocol" ;;
+    esac
+  fi
   for tool in kilix-voiced kilix-tts kilix-stt; do
     printf '%s: %s\n' "$tool" "$(_kilix_voice_tool_state "$tool")"
   done
@@ -3000,8 +3393,7 @@ _KILIX_DESKTOP_ENTRY_DIRS=()
 
 _kilix_desktop_entry_digest() {
   local line
-  line="$(sha256sum -- "$1")" || return 1
-  printf '%s\n' "${line%% *}"
+  kilix_sha256 "$1"
 }
 
 # mkdir -p that records only the directories it actually created, so an
@@ -3055,7 +3447,7 @@ _kilix_desktop_entry_record() {
       printf 'dir\t%s\n' "$directory"
     done
   } >"$tmp" || ok=0
-  if [ "$ok" != 1 ] || ! chmod 0600 -- "$tmp" \
+  if [ "$ok" != 1 ] || ! chmod -- 0600 "$tmp" \
        || ! mv -f -- "$tmp" "$_KILIX_DESKTOP_ENTRY_MANIFEST"; then
     rm -f -- "$tmp"
     echo "kilix: could not record what --install-desktop wrote" >&2
@@ -3350,10 +3742,10 @@ case "${1:-}" in
         # it, so on a fresh install these finds legitimately have nothing to
         # walk. Without the `|| true`, `set -o pipefail` turns that into a
         # silent exit here and the index below never prints at all.
-        _tr_used=$( { find "$_tr_dir/recent" -maxdepth 1 -type f -name '*.log.zst' \
-          -printf '%s\n' 2>/dev/null || true; } | awk '{s+=$1} END {print s+0}')
-        _tr_arc_used=$( { find "$_tr_dir/archive" -maxdepth 1 -type f -name '*.log.zst' \
-          -printf '%s\n' 2>/dev/null || true; } | awk '{s+=$1} END {print s+0}')
+        _tr_used=$( { kilix_find_sizes "$_tr_dir/recent" '*.log.zst' \
+          2>/dev/null || true; } | awk '{s+=$1} END {print s+0}')
+        _tr_arc_used=$( { kilix_find_sizes "$_tr_dir/archive" '*.log.zst' \
+          2>/dev/null || true; } | awk '{s+=$1} END {print s+0}')
         printf 'recent (zstd -3): %s of %s   older (zstd -9): %s of %s\n' \
           "$(numfmt --to=iec --suffix=B "$_tr_used" 2>/dev/null || echo "$_tr_used")" \
           "$(numfmt --to=iec --suffix=B "$_KILIX_TRANSCRIPT_TOTAL" 2>/dev/null || echo "$_KILIX_TRANSCRIPT_TOTAL")" \
@@ -3372,12 +3764,12 @@ case "${1:-}" in
         [ -n "$_tr_cols" ] || _tr_cols=0
         # Newest first: the pane you just lost is the one you want. Archived
         # entries are listed alongside live ones so history stays discoverable.
-        _tr_index="$( { find "$_tr_dir" -maxdepth 1 -type f -name '*.log' \
-            -printf '%T@ %s %p [live]\n' 2>/dev/null || true
-          find "$_tr_dir/recent" -maxdepth 1 -type f -name '*.log.zst' \
-            -printf '%T@ %s %p [recent]\n' 2>/dev/null || true
-          find "$_tr_dir/archive" -maxdepth 1 -type f -name '*.log.zst' \
-            -printf '%T@ %s %p [older]\n' 2>/dev/null || true
+        _tr_index="$( { kilix_find_mtime_size_paths "$_tr_dir" '*.log' 2>/dev/null \
+            | sed 's/$/ [live]/' || true
+          kilix_find_mtime_size_paths "$_tr_dir/recent" '*.log.zst' 2>/dev/null \
+            | sed 's/$/ [recent]/' || true
+          kilix_find_mtime_size_paths "$_tr_dir/archive" '*.log.zst' 2>/dev/null \
+            | sed 's/$/ [older]/' || true
         } | sort -rn )"
         [ -n "$_tr_index" ] || exit 0
         printf '%s\n' "$_tr_index" \
@@ -3392,7 +3784,7 @@ case "${1:-}" in
               [ "$_tr_budget" -ge 20 ] || _tr_budget=20
             fi
             printf '%s  %8s  %s %s%s\n' \
-              "$(date -d "@${_tr_time%.*}" '+%Y-%m-%d %H:%M:%S')" \
+              "$(kilix_format_epoch "${_tr_time%.*}" '+%Y-%m-%d %H:%M:%S')" \
               "$(numfmt --to=iec --suffix=B "$_tr_size" 2>/dev/null || echo "$_tr_size")" \
               "$_tr_name" "$_tr_tag" \
               "$(_kilix_transcript_label "$_tr_dir/$_tr_id.meta" "$_tr_budget")"
@@ -4371,7 +4763,7 @@ print(apps_root())
       # delivery path is what keeps `send-text` out of the rc allowlist.
       _dictate_sock="$_KILIX_VOICE_SESSION/dictate-$_dictate_pane.sock"
       [ -S "$_dictate_sock" ] && [ ! -L "$_dictate_sock" ] \
-        && [ "$(stat -c '%u:%a' -- "$_dictate_sock" 2>/dev/null)" = "$(id -u):600" ] || {
+        && [ "$(kilix_stat_uid "$_dictate_sock" 2>/dev/null):$(kilix_stat_mode "$_dictate_sock" 2>/dev/null)" = "$(id -u):600" ] || {
           echo "kilix dictate: pane $_dictate_pane is not accepting dictation" >&2
           echo "kilix dictate: click the microphone in that pane, or run '$_self dictate' to print the text" >&2
           exit 1
@@ -4383,7 +4775,7 @@ print(apps_root())
     exit 0 ;;
   voicebox|kilix-voicebox)
     shift
-    exec /usr/bin/python3 -I -B -c '
+    exec "$(kilix_system_python)" -I -B -c '
 import sys
 sys.path.insert(0,sys.argv[1])
 from kilix_sdk.voicebox import main
@@ -4392,7 +4784,7 @@ raise SystemExit(main(sys.argv[2:]))
     ;;
   youtube)
     shift
-    exec /usr/bin/python3 -I -B -c '
+    exec "$(kilix_system_python)" -I -B -c '
 import sys
 sys.path.insert(0, sys.argv[1])
 from youtube import main
@@ -4400,7 +4792,7 @@ raise SystemExit(main(sys.argv[2:]))
 ' "$KILIX_HOME/config" "$@" ;;
   transcribe|kilix-transcribe)
     shift
-    exec /usr/bin/python3 -I -B -c '
+    exec "$(kilix_system_python)" -I -B -c '
 import sys
 sys.path.insert(0,sys.argv[1])
 from kilix_sdk.transcribe_front import main
@@ -4409,7 +4801,7 @@ raise SystemExit(main(sys.argv[2:]))
     ;;
   split|kilix-split)
     shift
-    exec /usr/bin/python3 -I -B -c '
+    exec "$(kilix_system_python)" -I -B -c '
 import sys
 sys.path.insert(0,sys.argv[1])
 from kilix_sdk.split_cli import main
@@ -4420,7 +4812,7 @@ raise SystemExit(main(sys.argv[2:]))
     shift
     if [ "${1:-}" = provider ]; then
       shift
-      exec /usr/bin/python3 -I -B -c '
+      exec "$(kilix_system_python)" -I -B -c '
 import sys
 sys.path.insert(0,sys.argv[1])
 from kilix_sdk.qwen_provider import main
@@ -4483,7 +4875,7 @@ raise SystemExit(main(sys.argv[2:]))
         echo "kilix tts: Paradee runtime is missing" >&2
         exit 1
       fi
-      /usr/bin/python3 -I -B "$_paradee_runtime" install || exit $?
+      "$(kilix_system_python)" -I -B "$_paradee_runtime" install || exit $?
       _tts_rest=()
       _tts_previous=""
       for _tts_argument in "$@"; do
@@ -4505,8 +4897,8 @@ raise SystemExit(main(sys.argv[2:]))
       set -- "${_tts_rest[@]}"
     fi
     if [ "$_paradee_session" = 1 ] && [ -f "$_paradee_runtime" ] && [ ! -L "$_paradee_runtime" ]; then
-      if /usr/bin/python3 -I -B "$_paradee_runtime" engine >/dev/null; then
-        exec /usr/bin/python3 -I -B "$_paradee_runtime" session "$@"
+      if "$(kilix_system_python)" -I -B "$_paradee_runtime" engine >/dev/null; then
+        exec "$(kilix_system_python)" -I -B "$_paradee_runtime" session "$@"
       fi
     fi
     # Read-aloud needs neither the recognition library nor an acoustic model, so
@@ -4636,7 +5028,7 @@ raise SystemExit(main(sys.argv[2:]))
           echo "kilix tts: the Qwen CPU tier needs an interactive terminal" >&2
           exit 2
         fi
-        if ! "$_tts_installed" --tiers --json | /usr/bin/python3 -c '
+        if ! "$_tts_installed" --tiers --json | "$(kilix_system_python)" -c '
 import json, sys
 try:
     report = json.load(sys.stdin)
@@ -4690,7 +5082,7 @@ sys.exit(0 if ready else 1)
           esac
           _tts_python="$KILIX_QWEN_GPU_PYTHON"
         else
-          if ! "$_tts_installed" --tiers --json | /usr/bin/python3 -c '
+          if ! "$_tts_installed" --tiers --json | "$(kilix_system_python)" -c '
 import json, sys
 try:
     report = json.load(sys.stdin)
@@ -4732,7 +5124,7 @@ sys.exit(0 if ready else 1)
         fi
         if [ "$_tts_argument" = --tier=pocket-cpu ] \
             || [ "$_tts_argument" = pocket-cpu ]; then
-          if ! "$_tts_installed" --tiers --json | /usr/bin/python3 -c '
+          if ! "$_tts_installed" --tiers --json | "$(kilix_system_python)" -c '
 import json, sys
 try:
     report = json.load(sys.stdin)
@@ -5303,6 +5695,17 @@ sys.exit(0 if ready else 1)
       echo "usage: $_self power logout|reboot|poweroff" >&2
       exit 2
     }
+    if [ "$(uname -s)" = FreeBSD ]; then
+      # FreeBSD has no logind. shutdown(8) is setuid for the operator group;
+      # a desktop session has no system-wide logout to ask for.
+      case "$_power_action" in
+        logout|log-out)
+          echo "kilix power: logout is not available on FreeBSD (no login manager session)" >&2
+          exit 1 ;;
+        reboot|restart) exec /sbin/shutdown -r now ;;
+        poweroff|shutdown|off) exec /sbin/shutdown -p now ;;
+      esac
+    fi
     case "$_power_action" in
       logout|log-out)
         command -v loginctl >/dev/null 2>&1 \
@@ -5442,7 +5845,13 @@ sys.exit(0 if ready else 1)
     esac
     # Power capability, so a desktop can decide whether to offer the actions
     # before wiring `kilix power` behind its confirm UX.
-    if command -v systemctl >/dev/null 2>&1; then
+    if [ "$(uname -s)" = FreeBSD ]; then
+      if [ "$(id -u)" = 0 ] || id -Gn | tr ' ' '\n' | grep -qx operator; then
+        _status_power="reboot poweroff"
+      else
+        _status_power="unavailable (shutdown needs the operator group)"
+      fi
+    elif command -v systemctl >/dev/null 2>&1; then
       _status_power="reboot poweroff"
       if command -v loginctl >/dev/null 2>&1; then
         if [ -n "${XDG_SESSION_ID:-}" ]; then
@@ -5561,9 +5970,9 @@ sys.exit(0 if ready else 1)
       exec "$KILIX_HOME/scripts/packaged-update.sh"
     fi
     _kilix_acquire_transaction_lock() {
-      local lock_root lock_path fd fd_path path_identity fd_identity lock_was_present=0
-      if ! command -v flock >/dev/null 2>&1; then
-        echo "kilix update: flock not found" >&2
+      local lock_root lock_path fd path_identity fd_identity lock_was_present=0
+      if ! command -v "$(kilix_lock_tool)" >/dev/null 2>&1; then
+        echo "kilix update: $(kilix_lock_tool) not found" >&2
         return 1
       fi
       _kilix_ensure_private_directory "$KILIX_STATE_DIRECTORY" state || return 1
@@ -5575,7 +5984,7 @@ sys.exit(0 if ready else 1)
           echo "kilix update: refusing unsafe transaction lock: $lock_path" >&2
           return 1
         fi
-        if [ "$(stat -c '%u:%a:%h' -- "$lock_path" 2>/dev/null)" \
+        if [ "$(kilix_stat_meta "$lock_path" 2>/dev/null)" \
              != "$(id -u):600:1" ]; then
           echo "kilix update: transaction lock is not a private regular file" >&2
           return 1
@@ -5587,8 +5996,7 @@ sys.exit(0 if ready else 1)
           echo "kilix update: invalid inherited KILIX_TRANSACTION_LOCK_FD" >&2
           return 1 ;;
         esac
-        fd_path="/proc/$$/fd/$fd"
-        [ -e "$fd_path" ] || {
+        kilix_fd_is_open "$fd" || {
           echo "kilix update: inherited transaction-lock FD is not open" >&2
           return 1
         }
@@ -5601,22 +6009,21 @@ sys.exit(0 if ready else 1)
         fd="$_kilix_transaction_lock_fd"
         KILIX_TRANSACTION_LOCK_FD="$fd"
         export KILIX_TRANSACTION_LOCK_FD
-        fd_path="/proc/$$/fd/$fd"
       fi
       [ "$lock_was_present" = 1 ] || chmod 0600 "$lock_path" 2>/dev/null || return 1
       if [ ! -f "$lock_path" ] || [ -L "$lock_path" ] \
-           || [ "$(stat -c '%u:%a:%h' -- "$lock_path" 2>/dev/null)" \
+           || [ "$(kilix_stat_meta "$lock_path" 2>/dev/null)" \
                 != "$(id -u):600:1" ]; then
         echo "kilix update: transaction lock is not a private regular file" >&2
         return 1
       fi
-      path_identity="$(stat -c '%d:%i' -- "$lock_path" 2>/dev/null)" || return 1
-      fd_identity="$(stat -Lc '%d:%i' -- "$fd_path" 2>/dev/null)" || return 1
+      path_identity="$(kilix_stat_identity "$lock_path" 2>/dev/null)" || return 1
+      fd_identity="$(kilix_fd_identity "$fd" 2>/dev/null)" || return 1
       if [ "$fd_identity" != "$path_identity" ]; then
         echo "kilix update: inherited transaction-lock FD points to the wrong file" >&2
         return 1
       fi
-      flock -x "$fd" || return 1
+      kilix_lock_fd "$fd" || return 1
       KILIX_TRANSACTION_LOCK_PATH="$lock_path"
       export KILIX_TRANSACTION_LOCK_PATH
     }
@@ -5672,9 +6079,9 @@ sys.exit(0 if ready else 1)
         echo "kilix update: refusing unsafe fork-build stamp: $_fork_stamp" >&2
         return 1
       fi
-      owner="$(stat -c '%u' -- "$_fork_stamp" 2>/dev/null)" || return 1
-      mode="$(stat -c '%a' -- "$_fork_stamp" 2>/dev/null)" || return 1
-      links="$(stat -c '%h' -- "$_fork_stamp" 2>/dev/null)" || return 1
+      owner="$(kilix_stat_uid "$_fork_stamp" 2>/dev/null)" || return 1
+      mode="$(kilix_stat_mode "$_fork_stamp" 2>/dev/null)" || return 1
+      links="$(kilix_stat_meta "$_fork_stamp" 2>/dev/null)"; links="${links##*:}" || return 1
       if [ "$owner" != "$(id -u)" ] || [ "$mode" != 600 ] || [ "$links" != 1 ]; then
         echo "kilix update: fork-build stamp must be current-user-owned, mode 0600, and singly linked" >&2
         return 1
@@ -5700,17 +6107,14 @@ sys.exit(0 if ready else 1)
     }
 
     _kilix_generation_has_live_executable() {
-      local candidate="$1" proc_exe executable inspected=0
-      [ -d /proc ] || return 0
-      for proc_exe in /proc/[0-9]*/exe; do
-        [ -L "$proc_exe" ] || continue
-        executable="$(readlink -f -- "$proc_exe" 2>/dev/null || true)"
+      local candidate="$1" executable inspected=0
+      while IFS= read -r executable; do
         [ -n "$executable" ] || continue
         inspected=1
         case "$executable" in
           "$candidate"|"$candidate"/*) return 0 ;;
         esac
-      done
+      done < <(kilix_process_executables)
       [ "$inspected" = 1 ] || return 0
       return 1
     }
@@ -5796,7 +6200,7 @@ sys.exit(0 if ready else 1)
     _kilix_write_entry_identity() {
       local path="$1" output="$2"
       if _kilix_entry_exists "$path"; then
-        stat -c '%F\t%d:%i' -- "$path" >"$output" || return 1
+        kilix_stat_type_identity "$path" >"$output" || return 1
       else
         printf 'absent\n' >"$output" || return 1
       fi
@@ -5872,7 +6276,7 @@ sys.exit(0 if ready else 1)
         return 1
       fi
       if _kilix_entry_exists "$_fork_stamp"; then
-        if ! cp -a --no-dereference -- "$_fork_stamp" "$_update_txn_dir/fork-stamp" \
+        if ! kilix_copy_entry "$_fork_stamp" "$_update_txn_dir/fork-stamp" \
              || ! : >"$_update_txn_dir/fork-stamp.present"; then
           rm -rf -- "$_update_txn_dir"
           _update_txn_dir=""
@@ -5939,9 +6343,9 @@ sys.exit(0 if ready else 1)
       fi
       _kilix_ensure_private_directory "$KILIX_STATE_DIRECTORY" state || return 1
       tmp="$(mktemp "$KILIX_STATE_DIRECTORY/fork-built-ref.restore.XXXXXX")" || return 1
-      if ! cp --preserve=mode,timestamps -- "$_update_txn_dir/fork-stamp" "$tmp" \
+      if ! kilix_copy_mode_times "$_update_txn_dir/fork-stamp" "$tmp" \
            || ! chmod 0600 "$tmp" \
-           || ! mv -Tf -- "$tmp" "$_fork_stamp"; then
+           || ! kilix_mv_onto -f "$tmp" "$_fork_stamp"; then
         rm -f -- "$tmp"
         return 1
       fi
@@ -6111,8 +6515,8 @@ sys.exit(0 if ready else 1)
     for _i in kitty.app-128.png kitty.app.png kilix-512.png; do
       [ -f "$KILIX_HOME/config/$_i" ] || { echo "kilix: missing icon $KILIX_HOME/config/$_i" >&2; exit 1; }
     done
-    command -v sha256sum >/dev/null 2>&1 \
-      || { echo "kilix: sha256sum is required to record what --install-desktop writes" >&2; exit 1; }
+    command -v "$(kilix_sha256_tool)" >/dev/null 2>&1 \
+      || { echo "kilix: $(kilix_sha256_tool) is required to record what --install-desktop writes" >&2; exit 1; }
     _kilix_desktop_entry_carry_recorded_dirs
     for _d in "$apps" "$icons/128x128/apps" "$icons/256x256/apps" \
               "$icons/512x512/apps"; do
@@ -6159,8 +6563,8 @@ EOF
       echo "kilix: only an entry installed by this checkout's --install-desktop can be removed this way; see 'Uninstall' in the README to remove one by hand" >&2
       exit 1
     fi
-    command -v sha256sum >/dev/null 2>&1 \
-      || { echo "kilix: sha256sum is required to tell an untouched install from an edited one" >&2; exit 1; }
+    command -v "$(kilix_sha256_tool)" >/dev/null 2>&1 \
+      || { echo "kilix: $(kilix_sha256_tool) is required to tell an untouched install from an edited one" >&2; exit 1; }
     _removed=0 _kept=0 _absent=0 _lineno=0 _apps_dir="" _icons_dir=""
     _owned_dirs=()
     while IFS= read -r _entry || [ -n "$_entry" ]; do

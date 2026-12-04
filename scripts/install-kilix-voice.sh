@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Install the exact Kilix Voice closure selected by this Kilix checkout.
 set -euo pipefail
+# Locate portable.sh without dirname(1): callers may run this on a bare PATH.
+case "${BASH_SOURCE[0]}" in */*) . "${BASH_SOURCE[0]%/*}/portable.sh" ;; *) . ./portable.sh ;; esac
 umask 077
 
 KILIX_HOME="${KILIX_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -27,7 +29,7 @@ case "$(uname -m)" in
   *) voice_host_arch="" voice_elf_machine="" ;;
 esac
 KILIX_VOICE_REPO="${KILIX_VOICE_REPO:-https://github.com/itsmygithubacct/kilix-voice.git}"
-KILIX_VOICE_REF="${KILIX_VOICE_REF:-dc84fe978f0ed554f3e30875266f74912f298b17}"
+KILIX_VOICE_REF="${KILIX_VOICE_REF:-5e3525bceda096feb9cf1ed636084b69c1efdbbc}"
 KILIX_VOICE_LIB_VERSION="${KILIX_VOICE_LIB_VERSION:-0.3.45}"
 if [ "$voice_host_arch" = aarch64 ]; then
   KILIX_VOICE_LIB_SHA256="${KILIX_VOICE_LIB_SHA256:-54efb47dd890e544e9e20f0316413acec7f8680d04ec095c6140ab4e70262704}"
@@ -180,7 +182,7 @@ python3 -I -B -- "$voice_license_verifier" --check >/dev/null \
 normalize_absolute() {
   local value="$1" normalized
   case "$value" in /*) ;; *) return 1 ;; esac
-  normalized="$(realpath -m -s -- "$value" 2>/dev/null)" || return 1
+  normalized="$(kilix_realpath_ms "$value" 2>/dev/null)" || return 1
   [ "$normalized" = "$value" ] || return 1
   printf '%s\n' "$normalized"
 }
@@ -188,7 +190,7 @@ normalize_absolute() {
 # The broad-root refusals compare both the spelling and the resolved target,
 # so a symlink cannot stand in for / or $HOME.
 resolved_path() {
-  realpath -m -- "$1" 2>/dev/null || printf '%s\n' "$1"
+  kilix_realpath_m "$1" 2>/dev/null || printf '%s\n' "$1"
 }
 home_resolved="$(resolved_path "$HOME")"
 is_broad_root() {
@@ -234,7 +236,7 @@ ensure_owned_directory() {
   [ ! -L "$directory" ] || die "$label must not be a symlink: $directory"
   mkdir -p -- "$directory" || die "could not create $label: $directory"
   [ -d "$directory" ] && [ ! -L "$directory" ] \
-    && [ "$(stat -c '%u' -- "$directory" 2>/dev/null)" = "$(id -u)" ] \
+    && [ "$(kilix_stat_uid "$directory" 2>/dev/null)" = "$(id -u)" ] \
     || die "$label must be a real directory owned by the current user: $directory"
 }
 
@@ -248,14 +250,14 @@ ensure_owned_directory "$models_root" "voice model directory"
 ensure_owned_directory "$runtime_root" "voice runtime directory"
 ensure_owned_directory "$runtime_generations" "voice runtime generations directory"
 ensure_owned_directory "$prefix_bin" "voice command directory"
-chmod 0700 -- "$state_dir" "$voice_data" "$library_root" "$models_root" \
+chmod -- 0700 "$state_dir" "$voice_data" "$library_root" "$models_root" \
   "$runtime_root" "$runtime_generations"
-if command -v flock >/dev/null 2>&1; then
+if command -v "$(kilix_lock_tool)" >/dev/null 2>&1; then
   # Lock the already-validated directory itself. Opening a named lock file with
   # shell redirection would follow a pre-planted symlink and truncate its target
   # before flock ever ran.
   exec 9<"$state_dir"
-  flock 9
+  kilix_lock_fd 9
 fi
 
 # Keep installer-owned exact checkouts separate from editable sibling projects.
@@ -263,9 +265,9 @@ fi
 # developer's checkout, and an older closure remains available after rollback.
 managed_sources="$source_home/.kilix-voice-sources"
 ensure_owned_directory "$managed_sources" "managed source directory"
-chmod 0700 -- "$managed_sources" 2>/dev/null || true
+chmod -- 0700 "$managed_sources" 2>/dev/null || true
 [ -d "$managed_sources" ] && [ ! -L "$managed_sources" ] \
-  && [ "$(stat -c '%u:%a' -- "$managed_sources" 2>/dev/null)" = "$(id -u):700" ] \
+  && [ "$(kilix_stat_uid "$managed_sources" 2>/dev/null):$(kilix_stat_mode "$managed_sources" 2>/dev/null)" = "$(id -u):700" ] \
   || die "managed source directory must be owned by the current user with mode 0700"
 voice_dir="$managed_sources/kilix-voice-$KILIX_VOICE_REF"
 model="$models_root/$model_id"
@@ -334,7 +336,7 @@ dictation_assets_present() {
   for catalog_model in small-en-us lgraph-en-us; do
     # The catalog entry is a symlink into the immutable generations; the
     # payload check wants the generation directory itself.
-    resolved="$(realpath -e -- "$models_root/$catalog_model" 2>/dev/null)" \
+    resolved="$(kilix_realpath_e "$models_root/$catalog_model" 2>/dev/null)" \
       || continue
     if model_payload_works "$resolved"; then
       installed_dictation_model="$catalog_model"
@@ -604,12 +606,12 @@ if [ "$force" = 0 ] && stamp_satisfies_this_run && voice_runtime_works; then
   exit 0
 fi
 
-for command in git make python3 install; do
+for command in git "$(kilix_make_tool)" python3 install; do
   command -v "$command" >/dev/null 2>&1 \
     || die "$command is required (install build-essential, git, and python3)"
 done
 if [ "$without_dictation" = 0 ]; then
-  for command in curl sha256sum unzip; do
+  for command in curl "$(kilix_sha256_tool)" unzip; do
     command -v "$command" >/dev/null 2>&1 \
       || die "$command is required to install the pinned speech library and model"
   done
@@ -674,9 +676,14 @@ fetch_verified() {
   log "fetching verified $label"
   curl -fL --retry 3 --max-time 900 -o "$download_tmp" -- "$url" \
     || die "could not download $label from $url"
-  printf '%s  %s\n' "$expected" "$download_tmp" | sha256sum -c --status \
+  # Compare digests directly: FreeBSD's sha256sum check mode passes a malformed line.
+  [[ "${expected,,}" =~ ^[0-9a-f]{64}$ ]] \
+    || die "the pinned digest for $label is not a SHA-256; refusing to install it"
+  local got
+  got="$(kilix_sha256 "$download_tmp")" || die "could not hash the downloaded $label"
+  [ "$got" = "${expected,,}" ] \
     || die "checksum mismatch for $label; refusing to install an unverified download"
-  chmod 0600 -- "$download_tmp" || die "could not secure the downloaded $label"
+  chmod -- 0600 "$download_tmp" || die "could not secure the downloaded $label"
   mv -f -- "$download_tmp" "$destination" || die "could not publish $label"
   download_tmp=""
 }
@@ -754,11 +761,11 @@ write_library_provenance() {
   license_tmp="$(mktemp "$directory/.LICENSE.Apache-2.0.XXXXXX")" \
     || { rm -f -- "$notice_tmp"; die "could not stage Vosk library license"; }
   print_library_provenance >"$notice_tmp"
-  chmod 0644 -- "$notice_tmp"
+  chmod -- 0644 "$notice_tmp"
   install -m 0644 -- "$KILIX_VOICE_APACHE_LICENSE_FILE" "$license_tmp"
-  mv -fT -- "$notice_tmp" "$notice" \
+  kilix_mv_onto -f "$notice_tmp" "$notice" \
     || { rm -f -- "$notice_tmp" "$license_tmp"; die "could not publish Vosk library provenance"; }
-  mv -fT -- "$license_tmp" "$license" \
+  kilix_mv_onto -f "$license_tmp" "$license" \
     || { rm -f -- "$license_tmp"; die "could not publish Vosk library license"; }
 }
 
@@ -770,11 +777,11 @@ write_model_provenance() {
   license_tmp="$(mktemp "$directory/.LICENSE.Apache-2.0.XXXXXX")" \
     || { rm -f -- "$notice_tmp"; die "could not stage Vosk model license"; }
   print_model_provenance >"$notice_tmp"
-  chmod 0644 -- "$notice_tmp"
+  chmod -- 0644 "$notice_tmp"
   install -m 0644 -- "$KILIX_VOICE_APACHE_LICENSE_FILE" "$license_tmp"
-  mv -fT -- "$notice_tmp" "$notice" \
+  kilix_mv_onto -f "$notice_tmp" "$notice" \
     || { rm -f -- "$notice_tmp" "$license_tmp"; die "could not publish Vosk model provenance"; }
-  mv -fT -- "$license_tmp" "$license" \
+  kilix_mv_onto -f "$license_tmp" "$license" \
     || { rm -f -- "$license_tmp"; die "could not publish Vosk model license"; }
 }
 
@@ -788,7 +795,7 @@ swap_link() {
     rm -f -- "$staged"
     return 1
   fi
-  if ! mv -fT -- "$staged" "$link"; then
+  if ! kilix_mv_onto -f "$staged" "$link"; then
     rm -f -- "$staged"
     return 1
   fi
@@ -827,7 +834,7 @@ stage_runtime_generation() {
   runtime_stage="$(mktemp -d "$runtime_generations/.install.XXXXXX")" \
     || die "could not allocate voice runtime staging"
   log "installing the pinned voice engine into a private generation"
-  make -B -C "$voice_dir" install PREFIX="$runtime_stage"
+  kilix_make -B -C "$voice_dir" install PREFIX="$runtime_stage"
   # The pinned library forces every Whisper selection onto whisper-small-en.
   # RC5 keeps that pin and adds whisper-medium-en on the staged generation.
   # A fixture tree has none of the markers, and the patcher then exits 0.
@@ -926,7 +933,7 @@ prepare_runtime_entrypoints() {
     rm -f -- "$staged"
     ln -s -- "$expected" "$staged" \
       || { rm -f -- "$staged"; die "could not stage the $tool entrypoint"; }
-    mv -fT -- "$staged" "$entry" \
+    kilix_mv_onto -f "$staged" "$entry" \
       || { rm -f -- "$staged"; die "could not publish the $tool entrypoint"; }
     changed_entrypoints+=("$tool")
   done
@@ -954,7 +961,7 @@ rollback_runtime_transaction() {
     if [ -e "$entry_backup/.missing-$tool" ]; then
       rm -f -- "$entry" || failed=1
     else
-      mv -fT -- "$entry_backup/$tool" "$entry" || failed=1
+      kilix_mv_onto -f "$entry_backup/$tool" "$entry" || failed=1
     fi
   done
 
@@ -1024,8 +1031,8 @@ if [ "$without_dictation" = 0 ]; then
   else
     mkdir -- "$library_generation"
   fi
-  chmod 0700 -- "$library_generation"
-  [ "$(stat -c '%u:%a' -- "$library_generation" 2>/dev/null)" = "$(id -u):700" ] \
+  chmod -- 0700 "$library_generation"
+  [ "$(kilix_stat_uid "$library_generation" 2>/dev/null):$(kilix_stat_mode "$library_generation" 2>/dev/null)" = "$(id -u):700" ] \
     || die "Vosk library generation must be owned by the current user with mode 0700"
 
   if [ -e "$library_generation/libvosk.so" ] \
@@ -1044,7 +1051,7 @@ if [ "$without_dictation" = 0 ]; then
       || die "the verified Vosk wheel did not contain a safe libvosk.so"
     vosk_library_works "$library_extract_tmp" \
       || die "the verified Vosk library could not load or lacks its required API"
-    mv -fT -- "$library_extract_tmp" "$library_generation/libvosk.so" \
+    kilix_mv_onto -f "$library_extract_tmp" "$library_generation/libvosk.so" \
       || die "could not publish the verified Vosk library"
     library_extract_tmp=""
     rm -f -- "$library_archive"
@@ -1118,7 +1125,7 @@ promote "generations/${uncommitted_generation##*/}" "$runtime_current"
 runtime_changed=1
 voice_runtime_works \
   || die "the published voice runtime generation did not pass validation"
-mv -fT -- "$stamp_tmp" "$stamp" || die "could not publish the voice install stamp"
+kilix_mv_onto -f "$stamp_tmp" "$stamp" || die "could not publish the voice install stamp"
 stamp_tmp=""
 transaction_committed=1
 if [ "$without_dictation" = 1 ]; then

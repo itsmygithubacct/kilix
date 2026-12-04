@@ -2,11 +2,15 @@
 import os
 from pathlib import Path
 import pty
+import sys
 import select
 import signal
 import tempfile
 import time
 import unittest
+
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from _env_support import SYSTEM_BASH, SYSTEM_PATH  # noqa: E402
 
 RC = Path(__file__).resolve().parents[1] / 'config/kilix.bashrc'
 
@@ -20,9 +24,12 @@ class PromptRecovery(unittest.TestCase):
                 (home / '.bashrc').write_text("PS1='READY> '\n" + hook + '\n')
                 pid, fd = pty.fork()
                 if pid == 0:
-                    os.environ.clear()
-                    os.environ.update(HOME=directory, PATH='/usr/bin:/bin', TERM='xterm')
-                    os.execv('/bin/bash', ['bash', '--noprofile', '--rcfile', str(RC), '-i'])
+                    try:
+                        os.environ.clear()
+                        os.environ.update(HOME=directory, PATH=SYSTEM_PATH, TERM='xterm')
+                        os.execv(SYSTEM_BASH, ['bash', '--noprofile', '--rcfile', str(RC), '-i'])
+                    finally:
+                        os._exit(127)  # never return into the parent's test run
                 def read_until(needle):
                     data = b''
                     deadline = time.monotonic() + 8

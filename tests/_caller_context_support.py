@@ -28,6 +28,7 @@ def bind_test_caller(case, executable, runtime, session):
     # The caller itself is not a broker executable.
     (proc / str(caller) / 'exe').unlink()
     (proc / str(caller) / 'exe').symlink_to('/usr/bin/python3')
-    patcher = mock.patch.object(caller_context, '_PROC', proc)
-    patcher.start()
-    case.addCleanup(patcher.stop)
+    for patcher in (mock.patch.object(caller_context, '_PROC', proc),
+                    mock.patch.object(caller_context, '_ANCESTRY', True)):
+        patcher.start()
+        case.addCleanup(patcher.stop)

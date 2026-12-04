@@ -1,4 +1,5 @@
 """`kilix ask`: city weather or one request to Needle. First use may install it."""
+import fcntl
 import json
 import os
 import pathlib
@@ -10,12 +11,13 @@ import subprocess
 import sys
 import tempfile
 import threading
+import termios
 import time
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from _env_support import sandbox_env  # noqa: E402
+from _env_support import SYSTEM_PATH, sandbox_env  # noqa: E402
 from test_ask_model import SIZER, FakeOllama, modelfile  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,6 +112,13 @@ NO_NETWORK = {"https_proxy": _DEAD_PROXY, "HTTPS_PROXY": _DEAD_PROXY, "http_prox
               "NO_PROXY": "localhost,127.0.0.1,::1"}
 
 
+
+def _take_terminal():
+    """`setsid --ctty` without util-linux (FreeBSD has neither): a new session
+    whose controlling terminal is the pty on stdin."""
+    os.setsid()
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
 class AskLauncherTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -162,7 +171,7 @@ class AskLauncherTests(unittest.TestCase):
         self.sizer = str(sizer)
         self.env = sandbox_env(**{
             # No voice daemon or installed tool can be found from here.
-            "PATH": "/usr/bin:/bin", "HOME": str(self.root / "home"),
+            "PATH": SYSTEM_PATH, "HOME": str(self.root / "home"),
             "KILIX_STORAGE_HOME": str(storage),
             "KILIX_VOICE_PREFIX": str(self.root / "voice-prefix"),
             "ASK_TEST_LOG": str(self.log), "ASK_TEST_NEEDLE": str(needle),
@@ -1169,10 +1178,9 @@ def _get(url, limit, accept):
         answers = list(keys) if isinstance(keys, list) else [(b"Press Enter", keys)]
         master, slave = os.openpty()
         command = [str(self.launcher), "ask", *arguments]
-        if controlling_terminal:
-            command = ["setsid", "--ctty", *command]
         process = subprocess.Popen(command, env={**self.env, **env},
-                                   stdin=slave, stdout=slave, stderr=slave, close_fds=True)
+                                   stdin=slave, stdout=slave, stderr=slave, close_fds=True,
+                                   preexec_fn=_take_terminal if controlling_terminal else None)
         os.close(slave)
         output, deadline = b"", time.monotonic() + 60
         seen = 0

@@ -11,6 +11,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+# Linux renameat2 has RENAME_EXCHANGE; FreeBSD has none, and updates that need it are refused.
+ATOMIC_EXCHANGE = sys.platform.startswith("linux")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _env_support import sandbox_env  # noqa: E402
 
@@ -189,6 +191,14 @@ class DetectorCarrierInstall(unittest.TestCase):
                 self.assertEqual(self.receipt.read_bytes(), receipt)
                 bundle.write_bytes(original)
                 update = self.run_installer(component, new)
+                if not ATOMIC_EXCHANGE:
+                    # FreeBSD: no RENAME_EXCHANGE, so the installed checkout is kept as it is.
+                    self.assertNotEqual(update.returncode, 0)
+                    self.assertIn("never replaced non-atomically", update.stderr)
+                    self.assertIn("mv ", update.stderr)
+                    self.assertEqual(git(installed, "rev-parse", "HEAD"), old)
+                    self.assertEqual((installed / "local-data/keep").read_text(), "user data\n")
+                    continue
                 self.assertEqual(update.returncode, 0, update.stderr)
                 self.assertEqual(git(installed, "rev-parse", "HEAD"), new)
                 self.assertIn("# new", (installed / "build" / binary).read_text())
@@ -305,6 +315,13 @@ class DetectorCarrierInstall(unittest.TestCase):
         self.assertEqual(self.receipt.read_bytes(), receipt)
         bundle.write_bytes(data)
         updated = install()
+        if not ATOMIC_EXCHANGE:
+            # FreeBSD: no RENAME_EXCHANGE, so the selected detector's configuration is kept.
+            self.assertNotEqual(updated.returncode, 0)
+            self.assertIn("no atomic file exchange", updated.stderr)
+            self.assertEqual((runtime / ".current").resolve(strict=True), first)
+            self.assertEqual((first / "runtime.json").read_bytes(), before)
+            return
         self.assertEqual(updated.returncode, 0, updated.stderr)
         selected = (runtime / ".current").resolve(strict=True)
         selected_source = selected / "source"

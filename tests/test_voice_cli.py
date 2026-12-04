@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import contextlib
 import os
 from pathlib import Path
 import pathlib
 import pty
 import signal
+import shutil
 import socket
 import subprocess
 import sys
@@ -20,7 +22,7 @@ import unittest
 # `-m unittest tests.<module>` (package), so name this directory explicitly
 # rather than relying on either style's import roots.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from _env_support import sandbox_env  # noqa: E402
+from _env_support import SYSTEM_BASH, SYSTEM_PYTHON, sandbox_env  # noqa: E402
 
 
 
@@ -32,6 +34,50 @@ ROOT = Path(__file__).resolve().parents[1]
 VENDORED_LICENSE_PIN = (
     ROOT / "third_party" / "kilix-content" / "third_party" / "kilix-license.pin")
 KILIX = ROOT / "kilix"
+FREEBSD = sys.platform.startswith("freebsd")
+
+
+def _ps(pid, *fields):
+    """FreeBSD has no /proc: one `ps` row for PID, one -o per field; None once it is gone."""
+    argv = ["ps"]
+    for field in fields:
+        argv += ["-o", field + "="]
+    row = subprocess.run(argv + ["-p", str(pid)], capture_output=True, text=True).stdout.split()
+    return row if len(row) == len(fields) else None
+
+
+def process_exists(pid):
+    if FREEBSD:
+        return _ps(pid, "stat") is not None
+    return Path("/proc/%d" % pid).exists()
+
+
+def wait_channel(pid):
+    """What PID sleeps on: Linux pipe_write / FreeBSD pipewr both contain "pipe"."""
+    if FREEBSD:
+        return (_ps(pid, "wchan") or [""])[0]
+    return Path("/proc/%d/wchan" % pid).read_text()
+
+
+def process_state(pid):
+    if FREEBSD:
+        row = _ps(pid, "stat")
+        if row is None:
+            raise ProcessLookupError(pid)
+        return row[0][0]
+    return Path("/proc/%d/stat" % pid).read_text().rsplit(")", 1)[1].split()[0]
+
+
+def ignored_and_blocked(pid):
+    """(SigIgn, SigBlk) of PID as bit masks."""
+    if FREEBSD:
+        row = _ps(pid, "sigignore", "sigmask")
+        if row is None:
+            raise ProcessLookupError(pid)
+        return int(row[0], 16), int(row[1], 16)
+    fields = dict(line.split(":\t", 1) for line in
+                  Path("/proc/%d/status" % pid).read_text().splitlines() if ":\t" in line)
+    return int(fields["SigIgn"], 16), int(fields["SigBlk"], 16)
 VOICE_INSTALLER = ROOT / "scripts" / "install-kilix-voice.sh"
 
 
@@ -196,7 +242,7 @@ class VoiceCliTests(unittest.TestCase):
             "  *kilix-tts-sizer-*status*) exit 0 ;;\n"
             "  *fetch*) exit 1 ;;\n"
             "esac\n"
-            'exec /usr/bin/git "$@"\n')
+            f'exec {shutil.which("git", path="/usr/bin:/usr/local/bin")} "$@"\n')
         git.chmod(0o755)
         return sizer, log
 
@@ -360,7 +406,19 @@ class VoiceCliTests(unittest.TestCase):
 
     def hermetic_path(self):
         """A PATH that cannot resolve voice tools installed on this machine."""
-        self.environment["PATH"] = f"{self.bin}{os.pathsep}/usr/bin{os.pathsep}/bin"
+        directories = [str(self.bin), "/usr/bin", "/bin"]
+        # Where bash and python3 live outside /usr/bin and /bin (FreeBSD keeps
+        # packages in /usr/local/bin), link just those two rather than adding
+        # a directory that may hold installed voice tools.
+        interpreters = self.root / "interpreters"
+        for name, target in (("bash", SYSTEM_BASH), ("python3", SYSTEM_PYTHON)):
+            if os.path.dirname(target) not in ("/usr/bin", "/bin"):
+                interpreters.mkdir(exist_ok=True)
+                if not (interpreters / name).exists():
+                    (interpreters / name).symlink_to(target)
+        if interpreters.is_dir():
+            directories.insert(1, str(interpreters))
+        self.environment["PATH"] = os.pathsep.join(directories)
 
     def test_voice_daemon_runs_the_installed_prefix_daemon_off_path(self):
         # Desktop launch contexts often lack ~/.local/bin on PATH. An
@@ -452,6 +510,47 @@ class VoiceCliTests(unittest.TestCase):
             done.set()
             worker.join(2)
             server.close()
+
+    def test_voice_doctor_names_a_daemon_older_than_the_ready_handshake(self):
+        self.hermetic_path()
+        self._stub_pactl("fixture_sink", "fixture_source")
+        session = Path(self.environment["KILIX_SESSION_HOME"]) / "voice"
+        session.mkdir(parents=True, mode=0o700)
+        for protocol, older in (({"major": 1, "minor": 2}, True), (None, True),
+                                ({"major": 1, "minor": 3}, False)):
+            with self.subTest(protocol=protocol):
+                server = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+                server.bind(str(session / "control.sock"))
+                server.listen(8)
+                server.settimeout(.1)
+                done = threading.Event()
+                status = {"listening": False, "speaking": False}
+                if protocol is not None:
+                    status["protocol"] = protocol
+
+                def serve():
+                    while not done.is_set():
+                        try:
+                            client, _ = server.accept()
+                        except socket.timeout:
+                            continue
+                        with client:
+                            client.recv(65536)
+                            client.send(json.dumps({"ok": True, "status": status}).encode())
+
+                worker = threading.Thread(target=serve, daemon=True)
+                worker.start()
+                try:
+                    result = self.run_kilix("voice", "doctor")
+                finally:
+                    done.set()
+                    worker.join(2)
+                    server.close()
+                    (session / "control.sock").unlink(missing_ok=True)
+                shown = "%d.%d" % (protocol["major"], protocol["minor"]) if protocol else "unknown"
+                self.assertIn(f"daemon protocol: {shown}", result.stdout)
+                self.assertEqual("older than 1.3" in result.stdout, older, result.stdout)
+                self.assertEqual("voice install" in result.stdout, older, result.stdout)
 
     def _stub_pactl(self, default_sink, default_source=None):
         if default_source is None:
@@ -660,11 +759,28 @@ class VoiceCliTests(unittest.TestCase):
             server.bind(str(control_path))
             server.listen(1)
             packets = []
+            handshakes = []
 
             def serve():
                 client, _address = server.accept()
                 with client:
-                    packets.append(client.recv(256 * 1024))
+                    first = client.recv(256 * 1024)
+                    if first.startswith(b'{"op":"ready"'):
+                        # kilix-voice 1.3: make room on this connection, as
+                        # the daemon does, before the announced request.
+                        handshakes.append(json.loads(first))
+                        client.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 256 * 1024)
+                        client.send(b'{"ok":true,"id":"","ready":true}\n')
+                        # As the daemon does: read the announced size, since
+                        # FreeBSD keeps no record boundaries and one recv can
+                        # return part of it.
+                        first = b""
+                        while len(first) < handshakes[-1]["bytes"]:
+                            part = client.recv(256 * 1024)
+                            if not part:
+                                break
+                            first += part
+                    packets.append(first)
                     if reply:
                         client.send(json.dumps({
                             "ok": True, "id": "", "chunks": 1,
@@ -680,18 +796,71 @@ class VoiceCliTests(unittest.TestCase):
             worker.join(timeout=2)
             self.assertFalse(worker.is_alive())
             control_path.unlink(missing_ok=True)
-            return result, packets
+            return result, packets, handshakes
 
         text = "😀" * 32768
-        spoken, packets = exchange(text, reply=True)
-        self.assertEqual(spoken.returncode, 0)
+        spoken, packets, handshakes = exchange(text, reply=True)
+        self.assertEqual(spoken.returncode, 0, spoken.stderr)
         self.assertLessEqual(len(packets[0]), 192 * 1024)
         self.assertEqual(json.loads(packets[0])["text"], text)
+        self.assertEqual(handshakes, [{"op": "ready", "id": "", "v": "1.3",
+                                       "bytes": len(packets[0])}])
 
-        refused, packets = exchange("😀" * 50000, reply=False)
+        _short, packets, handshakes = exchange("short", reply=True)
+        self.assertEqual(handshakes, [])
+        self.assertEqual(json.loads(packets[0])["text"], "short")
+
+        refused, packets, _handshakes = exchange("😀" * 50000, reply=False)
         self.assertNotEqual(refused.returncode, 0)
         self.assertEqual(packets, [b""])
         self.assertIn("too large for one local control packet", refused.stderr)
+
+        # Exactly one unaided record is announced too: where that is the receive
+        # space (FreeBSD) the daemon cannot tell it from a cut record.
+        _probe, packets, _handshakes = exchange("a" * 1000, reply=True)
+        text = "a" * (1000 + 64 * 1024 - len(packets[0]))
+        boundary, packets, handshakes = exchange(text, reply=True)
+        self.assertEqual(boundary.returncode, 0, boundary.stderr)
+        self.assertEqual(len(packets[0]), 64 * 1024)
+        self.assertEqual(handshakes, [{"op": "ready", "id": "", "v": "1.3",
+                                       "bytes": 64 * 1024}])
+        _below, packets, handshakes = exchange(text[1:], reply=True)
+        self.assertEqual((len(packets[0]), handshakes), (64 * 1024 - 1, []))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         "a daemon older than voice protocol 1.3 only ran on Linux")
+    def test_speak_falls_back_to_one_record_for_a_daemon_without_ready(self):
+        self.install_fake_daemon()
+        voice_session = Path(self.environment["KILIX_SESSION_HOME"]) / "voice"
+        voice_session.mkdir(parents=True, mode=0o700)
+        control_path = voice_session / "control.sock"
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        server.bind(str(control_path))
+        server.listen(2)
+        records = []
+
+        def serve():
+            for _ in range(2):
+                client, _address = server.accept()
+                with client:
+                    record = json.loads(client.recv(256 * 1024))
+                    records.append(record)
+                    if record["op"] == "ready":
+                        client.send(b'{"ok":false,"error":"unknown op","code":"unsupported"}\n')
+                    else:
+                        client.send(b'{"ok":true,"id":"","chunks":1}\n')
+
+        worker = threading.Thread(target=serve, daemon=True)
+        worker.start()
+        text = "😀" * 32768
+        try:
+            result = self.run_kilix("speak", "-", input_text=text, check=False)
+        finally:
+            server.close()
+        worker.join(timeout=2)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([record["op"] for record in records], ["ready", "speak"])
+        self.assertEqual(records[1]["text"], text)
 
     def test_ambiguous_initial_turns_are_compensated_before_cli_exit(self):
         self.install_fake_daemon()
@@ -1262,11 +1431,34 @@ namespace["cmd_dictate"](int(seconds), discard == "1")
                 self.assertIn(message, result.stderr)
                 self.assertFalse(any(session.glob("cli-*.sock")))
 
+    # FreeBSD refuses a local datagram over net.local.dgram.maxdgram (8192
+    # bytes), so a final stays under it there; stdout_that_blocks blocks the
+    # write whatever its size.
+    WORDS_THAT_BLOCK = "word " * (6000 if sys.platform.startswith("linux") else 1500)
+
+    def stdout_that_blocks(self):
+        """A stdout the client's words block on, and the Popen arguments for it.
+
+        Linux: a 4 KiB pipe (pipesize). pipesize is Linux-only (F_SETPIPE_SZ)
+        and a FreeBSD pipe takes 64 KiB, so elsewhere the write end of a pipe
+        that is already full; the caller closes it once the client has it.
+        """
+        if sys.platform.startswith("linux"):
+            return subprocess.PIPE, {"pipesize": 4096}
+        full, stdout = os.pipe()
+        self.addCleanup(os.close, full)
+        os.set_blocking(stdout, False)
+        with contextlib.suppress(BlockingIOError):
+            while True:
+                os.write(stdout, b"\0" * 4096)
+        os.set_blocking(stdout, True)
+        return stdout, {}
+
     def test_a_cancel_is_not_held_by_a_blocked_write(self):
         # The words go to a pipe nobody drains; a cancel must still end the
         # client, with a failure status, and leave no receiver (round 6, R4).
         self.install_fake_daemon()
-        words = "word " * 6000
+        words = self.WORDS_THAT_BLOCK
         for sig, extra in ((signal.SIGTERM, ()), (signal.SIGINT, ("--discard-on-interrupt",))):
             with self.subTest(sig.name):
                 pids = []
@@ -1274,16 +1466,17 @@ namespace["cmd_dictate"](int(seconds), discard == "1")
                     final_on_accept=words,
                     on_dictate=lambda request: pids.append(
                         int(Path(request["sock"]).stem.split("-")[1])))
+                stdout, sized = self.stdout_that_blocks()
                 proc = subprocess.Popen(
                     [KILIX, "dictate", "--seconds", "30", *extra], env=self.environment,
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
-                    pipesize=4096)
+                    stdout=stdout, stderr=subprocess.PIPE, start_new_session=True, **sized)
+                if stdout != subprocess.PIPE:
+                    os.close(stdout)
                 self.assertTrue(accepted.wait(10))
-                client = Path("/proc/%d" % pids[0])
-                self.assertTrue(self.wait_for(
-                    lambda: "pipe" in (client / "wchan").read_text(), 10))
+                client = pids[0]
+                self.assertTrue(self.wait_for(lambda: "pipe" in wait_channel(client), 10))
                 os.killpg(proc.pid, sig)
-                self.assertTrue(self.wait_for(lambda: not client.exists(), 3.0))
+                self.assertTrue(self.wait_for(lambda: not process_exists(client), 3.0))
                 self.assertFalse(self.receiver_present())
                 proc.communicate(timeout=10)
                 self.assertEqual([request["op"] for request in requests], ["dictate"])
@@ -1350,14 +1543,14 @@ namespace["cmd_dictate"](int(seconds), discard == "1")
         self.install_fake_daemon()
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
-        try:
-            self.fake_voice_daemon(
-                partial_on_accept="half \x1b[2J heard", final_on_accept="all words")
-            proc = subprocess.Popen(
-                [KILIX, "dictate", "--seconds", "30"], env=self.environment,
-                stdout=subprocess.PIPE, stderr=slave, start_new_session=True)
-        finally:
-            os.close(slave)
+        # The slave stays open until the screen is read: FreeBSD drops what is
+        # still buffered for the master once the last slave closes.
+        self.addCleanup(os.close, slave)
+        self.fake_voice_daemon(
+            partial_on_accept="half \x1b[2J heard", final_on_accept="all words")
+        proc = subprocess.Popen(
+            [KILIX, "dictate", "--seconds", "30"], env=self.environment,
+            stdout=subprocess.PIPE, stderr=slave, start_new_session=True)
         out, _err = proc.communicate(timeout=15)
         screen = self.read_screen(master)
         self.assertEqual((proc.returncode, out), (0, b"all words\n"))
@@ -1459,10 +1652,8 @@ job.wait()
             pid = int(Path(request["sock"]).stem.split("-")[1])
             bit = 1 << (signal.SIGTTOU - 1)
             try:
-                fields = dict(line.split(":\t", 1) for line in
-                              Path("/proc/%d/status" % pid).read_text().splitlines()
-                              if ":\t" in line)
-                sigttou.append((int(fields["SigIgn"], 16) & bit, int(fields["SigBlk"], 16) & bit))
+                ignored, blocked = ignored_and_blocked(pid)
+                sigttou.append((ignored & bit, blocked & bit))
             except (OSError, KeyError, ValueError) as error:
                 sigttou.append(error)
 
@@ -1479,10 +1670,10 @@ job.wait()
             nonlocal screen
             screen += self.read_screen(master)
             try:
-                stat = Path("/proc/%d/stat" % job).read_text()
+                state = process_state(job)
             except OSError:
                 return True
-            return b"word" in screen or stat.rsplit(")", 1)[1].split()[0] == "T"
+            return b"word" in screen or state == "T"
 
         try:
             self.assertTrue(accepted.wait(10))
@@ -1541,19 +1732,21 @@ namespace["cmd_dictate"](30)
         self.install_fake_daemon()
         pids = []
         requests, accepted, _close = self.fake_voice_daemon(
-            final_after=0.1, final_words="word " * 6000,
+            final_after=0.1, final_words=self.WORDS_THAT_BLOCK,
             on_dictate=lambda request: pids.append(
                 int(Path(request["sock"]).stem.split("-")[1])))
+        stdout, sized = self.stdout_that_blocks()
         proc = subprocess.Popen(
             [KILIX, "dictate", "--seconds", "30"], env=self.environment,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
-            pipesize=4096)
+            stdout=stdout, stderr=subprocess.PIPE, start_new_session=True, **sized)
+        if stdout != subprocess.PIPE:
+            os.close(stdout)
         self.assertTrue(accepted.wait(10))
         os.killpg(proc.pid, signal.SIGINT)
-        client = Path("/proc/%d" % pids[0])
-        self.assertTrue(self.wait_for(lambda: "pipe" in (client / "wchan").read_text(), 10))
+        client = pids[0]
+        self.assertTrue(self.wait_for(lambda: "pipe" in wait_channel(client), 10))
         os.killpg(proc.pid, signal.SIGINT)
-        gone = self.wait_for(lambda: not client.exists(), 3.0)
+        gone = self.wait_for(lambda: not process_exists(client), 3.0)
         proc.communicate(timeout=10)
         self.assertTrue(gone)
         self.assertEqual(proc.returncode, 1)
@@ -1562,6 +1755,11 @@ namespace["cmd_dictate"](30)
 
     def waits_on_a_terminal(self, group):
         """True when a process of `group` is blocked writing to a terminal."""
+        if FREEBSD:  # no /proc: ps names the wait channel (one -o per field)
+            listing = subprocess.run(["ps", "-ax", "-o", "pgid=", "-o", "wchan="], capture_output=True,
+                                     text=True).stdout
+            return any(fields[:2] == [str(group), "ttyout"]
+                       for fields in (line.split() for line in listing.splitlines()))
         for stat in Path("/proc").glob("[0-9]*/stat"):
             try:
                 fields = stat.read_text().rsplit(")", 1)[1].split()

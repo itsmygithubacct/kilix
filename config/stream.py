@@ -27,6 +27,16 @@ import socket
 import stat
 import subprocess
 import time
+try:
+    from kilix_sdk import hostproc
+except ImportError:
+    # Loaded by file path (tests, standalone tools) without its package on
+    # sys.path: hostproc needs only the standard library, so load it the same way.
+    import importlib.util as _hostproc_util
+    _hostproc_spec = _hostproc_util.spec_from_file_location(
+        "kilix_sdk_hostproc", os.path.join(os.path.dirname(os.path.abspath(__file__)), "kilix_sdk", "hostproc.py"))
+    hostproc = _hostproc_util.module_from_spec(_hostproc_spec)
+    _hostproc_spec.loader.exec_module(hostproc)
 
 try:
     from kilix_sdk.bus_ownership import CheckedDescriptor, CleanupIncomplete
@@ -65,12 +75,12 @@ def _safe_runtime_dir(root, path):
 
 def _proc_stat(pid):
     try:
-        with open(f"/proc/{int(pid)}/stat") as f:
-            data = f.read()
-        tail = data.rsplit(") ", 1)[1].split()
-        return {"state": tail[0], "start": tail[19] if len(tail) > 19 else None}
-    except (OSError, ValueError, IndexError):
+        state = hostproc.process_state(int(pid))
+    except ValueError:
         return {}
+    if state is None:
+        return {}
+    return {"state": state, "start": hostproc.start_token(int(pid))}
 
 
 def _proc_start_time(pid):

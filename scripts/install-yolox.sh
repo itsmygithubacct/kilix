@@ -24,6 +24,8 @@
 # Nothing is installed system-wide and nothing is installed as root. Removing
 # the runtime directory removes the runtime.
 set -euo pipefail
+# Locate portable.sh without dirname(1): callers may run this on a bare PATH.
+case "${BASH_SOURCE[0]}" in */*) . "${BASH_SOURCE[0]%/*}/portable.sh" ;; *) . ./portable.sh ;; esac
 umask 077
 
 KILIX_HOME="${KILIX_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -149,7 +151,7 @@ case "$KILIX_YOLOX_DIR" in
   /*) ;;
   *) die "KILIX_YOLOX_DIR must be an absolute path: $KILIX_YOLOX_DIR" ;;
 esac
-yolox_dir="$(realpath -m -- "$KILIX_YOLOX_DIR" 2>/dev/null)" \
+yolox_dir="$(kilix_realpath_m "$KILIX_YOLOX_DIR" 2>/dev/null)" \
   || die "could not normalize KILIX_YOLOX_DIR=$KILIX_YOLOX_DIR"
 runtime_base="$yolox_dir"
 requested_source="$KILIX_YOLOX_SRC"
@@ -158,12 +160,12 @@ if [ "${KILIX_YOLOX_INTERNAL:-0}" = 1 ]; then
   case "$yolox_dir" in "$internal_parent"/.generations/gen-*) ;; *) die "invalid internal generation path" ;; esac
   case "${yolox_dir#"$internal_parent"/.generations/}" in */*|.|..) die "invalid internal generation path" ;; esac
   [ -n "$internal_parent" ] && [ -d "$internal_parent" ] \
-    && [ "$(realpath -e -- "$internal_parent")" = "$internal_parent" ] \
+    && [ "$(kilix_realpath_e "$internal_parent")" = "$internal_parent" ] \
     && [ "$KILIX_YOLOX_SRC" = "$yolox_dir/source" ] \
     || die "invalid internal generation source"
   if [ -e "$internal_parent/.current" ] || [ -L "$internal_parent/.current" ]; then
     [ -L "$internal_parent/.current" ] \
-      && [ "$(realpath -m -- "$internal_parent/.current")" != "$yolox_dir" ] \
+      && [ "$(kilix_realpath_m "$internal_parent/.current")" != "$yolox_dir" ] \
       || die "refusing to prepare the selected generation in place"
   fi
   case "$action" in
@@ -194,7 +196,7 @@ if [ "${KILIX_YOLOX_INTERNAL:-0}" != 1 ] && [ "$action" != --print-ref ]; then
     case "${target#.generations/}" in */*|.|..) die "invalid runtime generation selection" ;; esac
     selected="$runtime_base/$target"
     [ -d "$selected" ] && [ ! -L "$selected" ] \
-      && [ "$(realpath -e -- "$selected")" = "$selected" ] \
+      && [ "$(kilix_realpath_e "$selected")" = "$selected" ] \
       || die "runtime generation selection is missing or unsafe"
     yolox_dir="$selected"
     KILIX_YOLOX_SRC="$selected/source"
@@ -319,13 +321,28 @@ advance_existing_checkout() {
 import ctypes
 import os
 import sys
+import errno
+import shlex
 library = ctypes.CDLL(None, use_errno=True)
-rename = library.renameat2
-rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
-                   ctypes.c_char_p, ctypes.c_uint]
-rename.restype = ctypes.c_int
-if rename(-100, os.fsencode(sys.argv[1]), -100, os.fsencode(sys.argv[2]), 2):
-    error = ctypes.get_errno()
+rename = getattr(library, "renameat2", None)
+error = errno.ENOSYS
+if rename is not None:
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
+                       ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    error = 0
+    if rename(-100, os.fsencode(sys.argv[1]), -100, os.fsencode(sys.argv[2]), 2):
+        error = ctypes.get_errno()
+if error in (errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP) and not sys.platform.startswith("linux"):
+    # FreeBSD has no RENAME_EXCHANGE; the installed checkout is never replaced non-atomically.
+    print(f"cannot replace {sys.argv[2]} atomically: this host has no atomic directory "
+          "exchange (RENAME_EXCHANGE; FreeBSD has none), and an installed checkout is never "
+          "replaced non-atomically. Nothing was changed.\n"
+          "To update it, move the installed checkout aside, then run the same install again:\n"
+          f"  mv {shlex.quote(sys.argv[2])} {shlex.quote(sys.argv[2] + '.set-aside')}\n"
+          "The old checkout is kept, not deleted.", file=sys.stderr)
+    raise SystemExit(1)
+if error:
     raise OSError(error, os.strerror(error))
 EXCHANGE
     )
@@ -346,7 +363,7 @@ resolve_source() {
     /*) ;;
     *) die "KILIX_YOLOX_SRC must be a normalized absolute path: $KILIX_YOLOX_SRC" ;;
   esac
-  src="$(realpath -m -- "$KILIX_YOLOX_SRC" 2>/dev/null)" \
+  src="$(kilix_realpath_m "$KILIX_YOLOX_SRC" 2>/dev/null)" \
     || die "could not normalize KILIX_YOLOX_SRC=$KILIX_YOLOX_SRC"
   [ "$src" = "$KILIX_YOLOX_SRC" ] \
     || die "KILIX_YOLOX_SRC must be normalized and contain no symlink components: $KILIX_YOLOX_SRC"
@@ -379,7 +396,7 @@ resolve_source() {
   fi
 
   if git -C "$src" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    [ "$(realpath -m -- "$(git -C "$src" rev-parse --show-toplevel)")" = "$src" ] \
+    [ "$(kilix_realpath_m "$(git -C "$src" rev-parse --show-toplevel)")" = "$src" ] \
       || die "$src is nested inside a different Git checkout"
     if [ -n "${_detector_carrier_tmp:-}" ]; then
       # get-url expands the offline rewrite; compare the stored origin instead.
@@ -462,7 +479,7 @@ report() {
     printf 'onnxruntime: not installed\n'
   fi
   if [ -f "$weights" ]; then
-    printf 'weights:   %s (%s bytes)\n' "$weights" "$(stat -c %s "$weights")"
+    printf 'weights:   %s (%s bytes)\n' "$weights" "$(kilix_stat_size "$weights")"
   else
     printf 'weights:   %s missing\n' "$weights"
   fi
@@ -635,7 +652,7 @@ install_generation() {
   local config="${KILIX_USER_CONFIG_DIRECTORY:-$GPU_TERMINAL_DATA_HOME/kilix/config}"
   [ -f "$transaction" ] && [ ! -L "$transaction" ] \
     || die "runtime generation installer is unavailable"
-  exec "$KILIX_PYTHON" -I -B "$transaction" "$(realpath -e -- "${BASH_SOURCE[0]}")" \
+  exec "$KILIX_PYTHON" -I -B "$transaction" "$(kilix_realpath_e "${BASH_SOURCE[0]}")" \
     "$KILIX_HOME" "$runtime_base" "$requested_source" "$config/kilix.env" \
     "$KILIX_YOLOX_MODEL" "$KILIX_YOLOX_SIZE"
 }
@@ -697,7 +714,7 @@ case "$action" in
       config="${KILIX_USER_CONFIG_DIRECTORY:-$GPU_TERMINAL_DATA_HOME/kilix/config}"
       [ -f "$transaction" ] && [ ! -L "$transaction" ] \
         || die "runtime generation installer is unavailable"
-      "$KILIX_PYTHON" -I -B "$transaction" "$(realpath -e -- "${BASH_SOURCE[0]}")" \
+      "$KILIX_PYTHON" -I -B "$transaction" "$(kilix_realpath_e "${BASH_SOURCE[0]}")" \
         "$KILIX_HOME" "$runtime_base" "$requested_source" "$config/kilix.env" \
         "$KILIX_YOLOX_MODEL" "$KILIX_YOLOX_SIZE"
       KILIX_YOLOX_RUN_PREPARED=1 exec "${BASH_SOURCE[0]}" --run "${detector_args[@]}"

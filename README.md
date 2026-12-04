@@ -69,10 +69,15 @@ the build dependencies and build the fork:
 
 The build needs Go 1.26 or newer (`build.sh` pins the toolchain named in
 `src/go.mod`), Python 3.12 or newer with headers, a C compiler and kitty's X11
-and Wayland development packages; the script supports dnf, apt, pacman and
-zypper. `kilix --install-desktop` adds a menu entry and taskbar icon.
+and Wayland development packages; the script supports dnf, apt, pacman,
+zypper and FreeBSD's pkg. `kilix --install-desktop` adds a menu entry and taskbar icon.
 Requirements, engines and the full first-run command list are in
 [docs/install.md](docs/install.md).
+
+FreeBSD 15 (amd64 and arm64) is a supported host: the fork engine, the CLI,
+sessions, panes and the desktop build and run there. See
+[FreeBSD](docs/install.md#freebsd) for the packages, the `kilix-deps` meta-port
+and what differs.
 
 ### Optional coding-agent skills
 

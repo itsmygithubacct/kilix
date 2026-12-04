@@ -9,7 +9,7 @@ import tempfile
 import time
 import unittest
 
-from _env_support import sandbox_env
+from _env_support import SYSTEM_PYTHON, sandbox_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/native-window-log.py'
 spec = importlib.util.spec_from_file_location('native_window_log', SCRIPT)
@@ -101,7 +101,7 @@ class NativeWindowIntegration(unittest.TestCase):
                         diagnostics.append((state / 'native-windows.jsonl').read_text())
                     self.fail('timed out waiting for X11/logger state\n' + '\n'.join(diagnostics))
                 wait_for(lambda: root.get_full_property(atom('_NET_SUPPORTING_WM_CHECK'), X.AnyPropertyType))
-                cmd = ['/usr/bin/python3', '-c',
+                cmd = [SYSTEM_PYTHON, '-c',
                        'import faulthandler,runpy,signal,sys; faulthandler.register(signal.SIGUSR1,all_threads=True); '
                        'sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0],run_name="__main__")',
                        str(SCRIPT), '--state-dir', str(state)]

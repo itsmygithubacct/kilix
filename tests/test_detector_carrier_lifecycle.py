@@ -1,6 +1,5 @@
 """Owned fake helper lifecycle controls; these do not invoke Content or models."""
 
-import ctypes
 import os
 import shutil
 import signal
@@ -12,19 +11,16 @@ import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _env_support import sandbox_env
+from _env_support import is_subreaper, sandbox_env, set_subreaper
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class CarrierLifecycle(unittest.TestCase):
     def setUp(self):
-        libc = ctypes.CDLL(None, use_errno=True)
-        previous_subreaper = ctypes.c_int()
-        self.assertEqual(libc.prctl(37, ctypes.byref(previous_subreaper), 0, 0, 0), 0)
+        previous_subreaper = is_subreaper()
         # Restore process state after each test has reaped its owned children.
-        self.addCleanup(lambda: self.assertEqual(
-            libc.prctl(36, previous_subreaper.value, 0, 0, 0), 0))
+        self.addCleanup(set_subreaper, previous_subreaper)
         self.temp = tempfile.TemporaryDirectory(prefix="detector-lifecycle-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
@@ -91,8 +87,7 @@ if action == 'prepare-git':
                         process.communicate(timeout=5)
 
     def test_stubborn_descendant_is_reaped(self):
-        libc = ctypes.CDLL(None, use_errno=True)
-        self.assertEqual(libc.prctl(36, 1, 0, 0, 0), 0)  # PR_SET_CHILD_SUBREAPER
+        set_subreaper(True)
         self.helper.write_text("""import os,pathlib,subprocess,sys,time
 code='import signal,time,pathlib,sys;signal.signal(signal.SIGTERM,signal.SIG_IGN);pathlib.Path(sys.argv[1]).write_text("ready");time.sleep(30)'
 ready=pathlib.Path(os.environ['PID_FILE']+'.ready')
@@ -143,8 +138,7 @@ time.sleep(30)
                     pass
 
     def test_escaped_descendant_refuses_and_preserves_pool(self):
-        libc = ctypes.CDLL(None, use_errno=True)
-        self.assertEqual(libc.prctl(36, 1, 0, 0, 0), 0)
+        set_subreaper(True)
         self.helper.write_text("""import os,pathlib,subprocess,sys,time
 p=subprocess.Popen([sys.executable,'-c','import time;time.sleep(30)'],start_new_session=True)
 pathlib.Path(os.environ['PID_FILE']).write_text(str(os.getpid())+' '+str(p.pid))
@@ -196,8 +190,7 @@ time.sleep(30)
         # Worker 45's two counterexamples: materialize exits nonzero, or exits
         # zero and the subsequent prepare-git fails. A stubborn same-group
         # child must be stopped and reaped before scratch is removed.
-        libc = ctypes.CDLL(None, use_errno=True)
-        self.assertEqual(libc.prctl(36, 1, 0, 0, 0), 0)
+        set_subreaper(True)
         for exit_code in (1, 0):
             with self.subTest(materialize_exit=exit_code):
                 self.helper.write_text("""import os,pathlib,signal,subprocess,sys,time
@@ -250,8 +243,7 @@ sys.exit(1)
                             process.wait(timeout=5)
 
     def test_helper_exit_with_escaped_descendant_retains_scratch(self):
-        libc = ctypes.CDLL(None, use_errno=True)
-        self.assertEqual(libc.prctl(36, 1, 0, 0, 0), 0)
+        set_subreaper(True)
         for exit_code in (1, 0):
             with self.subTest(materialize_exit=exit_code):
                 self.helper.write_text("""import os,pathlib,subprocess,sys,time
@@ -306,8 +298,7 @@ sys.exit(1)
     def test_prepare_git_exit_drains_same_group_descendant(self):
         # Exercise both a complete successful preparation and a failing
         # prepare-git helper when the final helper itself leaves a child.
-        libc = ctypes.CDLL(None, use_errno=True)
-        self.assertEqual(libc.prctl(36, 1, 0, 0, 0), 0)
+        set_subreaper(True)
         for exit_code in (0, 1):
             with self.subTest(prepare_exit=exit_code):
                 self.helper.write_text("""import os,pathlib,signal,subprocess,sys,time
