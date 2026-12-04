@@ -652,10 +652,17 @@ def parser():
     dump.add_argument("--lines", type=int, default=80)
     for name in ("send", "deliver", "key", "new-tab", "split"):
         command = commands.add_parser(name)
-        command.add_argument("pane", type=positive,
-                             help="input target, or explicit anchor for a new tab/split")
-        command.add_argument("--expect-broker", required=True,
-                             help="exact broker identity from the inspected snapshot")
+        if name == "deliver":
+            command.add_argument("pane", type=positive, nargs="?",
+                                 help="input target; omit with --tmux")
+            command.add_argument("--expect-broker",
+                                 help="exact broker identity from the inspected snapshot")
+            command.add_argument("--tmux", help="tmux session or pane instead of a Kilix pane")
+        else:
+            command.add_argument("pane", type=positive,
+                                 help="input target, or explicit anchor for a new tab/split")
+            command.add_argument("--expect-broker", required=True,
+                                 help="exact broker identity from the inspected snapshot")
         if name in ("send", "deliver"):
             text = command.add_mutually_exclusive_group(required=name == "send")
             text.add_argument("--text")
@@ -710,6 +717,17 @@ def parser():
                 command.add_argument("--direction", choices=LOCATIONS, default="right")
                 command.add_argument("--bias", type=float, default=50,
                                      help="percentage of anchor area allocated to the NEW pane")
+    for name in ("status", "watch", "answer"):
+        command = commands.add_parser(name)
+        command.add_argument("pane", type=positive, nargs="?")
+        command.add_argument("--expect-broker")
+        command.add_argument("--tmux", help="tmux session or pane instead of a Kilix pane")
+        if name == "watch":
+            command.add_argument("--interval", type=float, default=2)
+        if name == "answer":
+            command.add_argument("--message-id", required=True)
+            command.add_argument("--option", required=True)
+            command.add_argument("--timeout", type=float, default=15)
     return result
 
 
@@ -726,11 +744,20 @@ def main(argv=None):
         has_body = args.text is not None or args.file is not None
         if not has_body:
             parser().error("deliver requires --text or --file, including with --finish-staged")
+        if bool(getattr(args, "tmux", None)) == (args.pane is not None):
+            parser().error("deliver requires a pane and --expect-broker, or --tmux")
+        if not getattr(args, "tmux", None) and not args.expect_broker:
+            parser().error("deliver requires --expect-broker")
         if args.previous_completed_suggestion_id is not None and (
                 args.previous_completed_suggestion_id == args.message_id or
                 args.mode != "steer" or args.finish_staged or
                 not math.isfinite(args.timeout) or not 1 <= args.timeout <= 60):
             parser().error("completed-suggestion authorization requires a different prior ID and a fresh steer delivery")
+    if args.action in ("status", "watch", "answer"):
+        if bool(getattr(args, "tmux", None)) == (args.pane is not None):
+            parser().error(f"{args.action} requires a pane and --expect-broker, or --tmux")
+        if not getattr(args, "tmux", None) and not args.expect_broker:
+            parser().error(f"{args.action} requires --expect-broker")
     if args.action == "context":
         if args.expect_broker is not None and (not args.target or not BROKER.fullmatch(args.expect_broker)):
             parser().error("context --expect-broker requires --target and an exact broker identity")
@@ -741,7 +768,40 @@ def main(argv=None):
         print(output, end="")
         return 0 if json.loads(output)["status"] == "observed" else 1
     try:
-        client = Client(args.caller_pane)
+        client = None
+        if getattr(args, "tmux", None):
+            from agent_tmux import TmuxClient
+            client = TmuxClient(args.tmux)
+            if args.expect_broker and args.expect_broker != client.broker:
+                raise ControlError("tmux broker does not match this target")
+            args.expect_broker = client.broker
+            args.pane = client.pane_id
+        if args.action in ("status", "watch"):
+            from agent_status import collect_status, watch_event
+            if client is None:
+                client = Client(args.caller_pane)
+            if args.action == "status":
+                print(json.dumps({"schema": SCHEMA, **collect_status(client, args)}, ensure_ascii=True))
+                return 0
+            if not 0.2 <= args.interval <= 60:
+                raise ControlError("watch interval must be between 0.2 and 60 seconds")
+            previous = None
+            while True:
+                current = collect_status(client, args)
+                line = watch_event(previous, current)
+                if line:
+                    print(line, flush=True)
+                previous = current
+                time.sleep(args.interval)
+        if args.action == "answer":
+            from agent_status import answer_dialog
+            if client is None:
+                client = Client(args.caller_pane)
+            result = answer_dialog(client, args)
+            print(json.dumps(result, ensure_ascii=True))
+            return 0 if result.get("status") in ("answered", "cleared", "closed") else 1
+        if client is None:
+            client = Client(args.caller_pane)
         if args.action == "list":
             result = {"schema": SCHEMA, "caller_pane": client.caller,
                       "panes": [describe(pane) for pane in client.snapshot()]}
@@ -772,7 +832,7 @@ def main(argv=None):
             finally:
                 client.deadline = previous_deadline
             print(json.dumps(result, ensure_ascii=True))
-            return 0 if result["delivery_verified"] else 1
+            return 0 if result["delivery_verified"] or result.get("status") == "queued" else 1
         else:
             if args.action == "key":
                 payload = KEYS[args.key]
