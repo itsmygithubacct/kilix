@@ -23,7 +23,7 @@ from . import paths
 from ._content_runtime import apps_root
 
 PROVIDER_REF = '9b0c08a325acf2e557edf41576f506a4586e44cb'
-CONTENT_REF = '52550753800f3898285a876fba92e3d948294213'
+CONTENT_REF = '5a816d4c80152d159a4042e424d4689b78de0ae5'
 LICENSE_REF = 'fea4626fd6f6525ed1dfa0d53696b026dd3d1403'
 LEASE_REF = '9316bc2631958f5dcdb3588012d9baca7be1566d'
 LEASE_PACKAGE = 'components/kilix-device-lease/src/kilix_device_lease'
@@ -227,7 +227,7 @@ def package_files(root: Path):
 
 PACKAGED_CONTENT = Path('/usr/share/kilix/third_party/kilix-content')
 # SHA-256 over the paths and file hashes consumed from CONTENT_REF.
-CONTENT_PAYLOAD_SHA256 = 'f848389a846979b1dba1a2c8c9aecdfd45e4ba89a07107864cfe1546609e13df'
+CONTENT_PAYLOAD_SHA256 = '5a3b4d7e205197b30ae748f40acf5ee5f55dd2023dccdc2baf93ea766f155d1f'
 
 
 def content_payload_digest(content):
