@@ -84,7 +84,7 @@ jobs:
           mkdir -m 700 "$fixture_root"
           fetch_fixture() {
             repo="$1" ref="$2" variable="$3"
-            destination="$fixture_root/$repo"
+            destination="$fixture_root/${4:-$repo}"
             git init -q "$destination"
             git -C "$destination" fetch -q --depth=1 "https://github.com/itsmygithubacct/$repo.git" "$ref"
             git -C "$destination" checkout -q --detach "$ref"
@@ -95,6 +95,8 @@ jobs:
           tui_ref="$(scripts/install-kilix-tui-utils.sh --print-ref)"
           fetch_fixture kilix-tui-utils "$tui_ref" KILIX_TUI_UTILS_TEST_SOURCE
           fetch_fixture kilix-system-monitor 9316bc2631958f5dcdb3588012d9baca7be1566d KILIX_DEVICE_LEASE_TEST_SOURCE
+          sizer_ref="$(scripts/install-kilix-tts-sizer.sh --print-ref | sed -n 's/^kilix-system-monitor=//p')"
+          fetch_fixture kilix-system-monitor "$sizer_ref" KILIX_OMP_SIZER_TEST_SOURCE kilix-system-monitor-sizer
           fetch_fixture pleb 9420e7a0a8cfd63584b4f42b383ca9bae0786f33 KILIX_PLEB_TEST_SOURCE
           fetch_fixture plebian-os 1b190a62c535163f3c424c8dcf4ab6469c08a419 KILIX_OS_TEST_SOURCE
 
