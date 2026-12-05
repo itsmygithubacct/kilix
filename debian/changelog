@@ -1,3 +1,9 @@
+kilix (0.2.4~rc4+omp2+needle1+fingerlock1) UNRELEASED; urgency=medium
+
+  * Include the Fingerlock custody revocation fix.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Sat, 05 Dec 2026 16:53:37 +0000
+
 kilix (0.2.4~rc4+omp2+needle1) UNRELEASED; urgency=medium
 
   * Select the updated Needle catalog and Windows source revisions.
