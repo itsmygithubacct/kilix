@@ -197,6 +197,31 @@ class OmpLaunchTests(unittest.TestCase):
         self.assertEqual(document["disabledServers"], ["kilix-needle"])
         self.assertEqual(document["mcpServers"]["kilix-needle"]["command"], "kilix-needle")
 
+    def test_existing_mcp_scratch_file_is_preserved(self):
+        self.fake_sizer(SELECTED)
+        self.agent_dir.mkdir(parents=True)
+        (self.agent_dir / "mcp.json").write_text("{}")
+        scratch = self.agent_dir / "mcp.json.tmp"
+        scratch.write_text("unfinished user edit")
+        self.argv()
+        self.assertEqual(scratch.read_text(), "unfinished user edit")
+
+    def test_profile_creation_collision_keeps_the_other_file(self):
+        selection = json.loads(SELECTED.read_text())["selection"]
+        self.agent_dir.mkdir(parents=True)
+        create = omp_hardware._create_exclusive
+
+        def concurrent_create(path, body):
+            if path.name == "SYSTEM.md":
+                path.write_text("user prompt")
+            create(path, body)
+
+        with mock.patch.object(omp_hardware, "_create_exclusive", side_effect=concurrent_create):
+            with self.assertRaisesRegex(omp_hardware.OmpProfileError, "created during profile setup"):
+                omp_hardware.apply_profile(selection, self.agent_dir)
+        self.assertEqual((self.agent_dir / "SYSTEM.md").read_text(), "user prompt")
+        self.assertFalse((self.agent_dir / "config.yml").exists())
+
     def test_a_bad_mcp_file_rolls_back_the_new_profile(self):
         selection = json.loads(SELECTED.read_text())["selection"]
         self.agent_dir.mkdir(parents=True)

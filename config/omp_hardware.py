@@ -13,12 +13,14 @@ port the Qwen3.5-4B Q4_K_M offer names; see qwen35_q4km.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 from pathlib import Path
 import socket
 import subprocess
 import sys
+import tempfile
 
 import qwen35_q4km as qwen
 
@@ -217,12 +219,14 @@ def _create_exclusive(path: Path, text: str) -> None:
         raise OmpProfileError("refusing to follow a symlink in the OMP profile")
     try:
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError:
-        return
+    except FileExistsError as exc:
+        raise OmpProfileError(f"{path.name} was created during profile setup") from exc
     try:
-        os.write(fd, text.encode())
-    finally:
-        os.close(fd)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(text)
+    except OSError:
+        path.unlink()
+        raise
 
 
 def _disarm_mcp(directory: Path) -> None:
@@ -251,16 +255,31 @@ def _disarm_mcp(directory: Path) -> None:
         if name not in disabled:
             disabled.append(name)
     document["disabledServers"] = disabled
-    temporary = path.with_name("mcp.json.tmp")
-    temporary.write_text(json.dumps(document, indent=2) + "\n")
-    os.chmod(temporary, 0o600)
-    os.replace(temporary, path)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory,
+                                     delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            json.dump(document, stream, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def apply_profile(selection: dict, directory: Path) -> dict:
     """Write a missing profile. Never overwrite a file the user already has."""
     check_selection(selection)
     directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        return _apply_locked(selection, directory)
+    finally:
+        os.close(fd)
+
+
+def _apply_locked(selection: dict, directory: Path) -> dict:
     present = [name for name in PROFILE_FILES if (directory / name).exists() or (directory / name).is_symlink()]
     if present:
         return {"wrote": [], "preserved": present}
