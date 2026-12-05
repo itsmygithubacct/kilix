@@ -302,6 +302,116 @@ class WatchedCustodyCase(unittest.TestCase):
         return predicate()
 
 
+class DepositAdmissionTests(WatchedCustodyCase):
+    """Drive the two admission orderings synchronously with a synthetic seat."""
+
+    def setUp(self):
+        super().setUp()
+        self.agent._monitor = unittest.mock.Mock()
+        self.agent._beat = time.monotonic()
+        self.watch = FakeWatch(self.agent)
+        self.watch.start()
+        self.addCleanup(self.close_pipes)
+        self.enterContext(unittest.mock.patch.object(agentmod.Locker, "_keypair", return_value=(None, PUBLIC)))
+        self.enterContext(unittest.mock.patch.object(agentmod.SecretBuffer, "_lock_memory"))
+
+    def close_pipes(self):
+        self.agent.sleep_guard.close()
+        for fd in self.watch.inhibitors:
+            os.close(fd)
+
+    def test_old_admission_refused_even_after_recovery(self):
+        guard = self.agent.sleep_guard
+
+        def sleep_cycle():
+            guard.prepare("sleep", True)
+            guard.prepare("sleep", False)
+
+        def watch_cycle():
+            self.watch.stop()
+            self.watch.start()
+
+        def monitor_failure():
+            with unittest.mock.patch.object(self.agent, "check_transitions", side_effect=RuntimeError), \
+                    unittest.mock.patch.object(self.agent, "_ensure_watch"):
+                self.agent._tick()
+
+        def stalled_interval():
+            self.agent._beat -= agentmod.MONITOR_STALL_SECONDS + 1
+            self.agent._heartbeat()
+
+        def session_lock():
+            self.agent.on_session_lock(agentmod.session_object_path("3"))
+
+        for revoke in (sleep_cycle, watch_cycle, monitor_failure, stalled_interval, session_lock):
+            with self.subTest(revoke=revoke.__name__):
+                def lookup(pid):
+                    revoke()
+                    return self.desk
+
+                with unittest.mock.patch.object(self.agent, "session_lookup", lookup), \
+                        unittest.mock.patch.object(self.custody, "deposit") as publish:
+                    self.assertEqual(self.deposit_request()["code"], "EACCESS")
+                    publish.assert_not_called()
+                self.assertEqual(self.custody.held(), [])
+                self.assertTrue(self.deposit_request()["ok"])
+                self.request("forget")
+
+    def test_observed_locked_hint_revokes_pending_replacement(self):
+        self.assertTrue(self.deposit_request()["ok"])
+
+        def lookup(pid):
+            self.state["3"] = replace(self.desk, locked=True)
+            self.assertEqual(self.agent.check_transitions(), [(self.uid, "session-locked")])
+            return self.desk
+
+        with unittest.mock.patch.object(self.agent, "session_lookup", lookup):
+            self.assertEqual(self.deposit_request()["code"], "EACCESS")
+        self.assertEqual(self.custody.held(), [])
+
+    def test_lock_for_another_session_preserves_committed_custody(self):
+        self.assertTrue(self.deposit_request()["ok"])
+        entry = self.custody.peek(self.uid)
+        self.assertEqual(self.agent.on_session_lock(agentmod.session_object_path("7")), [])
+        self.assertIs(self.custody.peek(self.uid), entry)
+
+    def test_readiness_rechecked_at_publication(self):
+        def lookup(pid):
+            self.agent._beat -= agentmod.MONITOR_STALL_SECONDS + 1
+            return self.desk
+
+        with unittest.mock.patch.object(self.agent, "session_lookup", lookup):
+            self.assertIn("stalled", self.deposit_request()["error"])
+        self.assertEqual(self.custody.held(), [])
+
+    def test_completed_deposit_wiped_before_release(self):
+        self.assertTrue(self.deposit_request()["ok"])
+        buffer = self.custody.peek(self.uid).secret
+        release = self.agent.sleep_guard._release
+
+        def observe_release():
+            self.assertEqual(buffer.copy(), bytes(32))
+            self.assertEqual(self.custody.held(), [])
+            self.assertFalse(self.watch.released())
+            release()
+
+        with unittest.mock.patch.object(self.agent.sleep_guard, "_release", observe_release):
+            self.agent.sleep_guard.prepare("sleep", True)
+        self.assertTrue(self.watch.released())
+
+    def test_cancelled_inhibitor_acquisition_discards_returned_fd(self):
+        guard = self.agent.sleep_guard
+        guard.detach("test")
+
+        def inhibit():
+            guard.prepare("sleep", True)
+            return self.watch.inhibit()
+
+        guard.attach(inhibit)
+        self.assertFalse(guard.ready())
+        self.assertTrue(self.watch.released())
+
+
 class SleepGuardTests(WatchedCustodyCase):
     """Finding 1: the key is forgotten before sleep, while logind waits on the inhibitor."""
 
