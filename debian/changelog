@@ -1,3 +1,10 @@
+kilix (0.2.4~rc4+omp2) UNRELEASED; urgency=medium
+
+  * Select the sizer that can observe NVIDIA memory through NVML.
+  * Apply the OMP model defaults to print-mode turns.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Sat, 05 Dec 2026 14:48:00 +0000
+
 kilix (0.2.4~rc4+omp1) UNRELEASED; urgency=medium
 
   * Apply the OMP hardware selection when launching the client from kilix omp.

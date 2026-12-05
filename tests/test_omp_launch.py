@@ -124,9 +124,12 @@ class OmpLaunchTests(unittest.TestCase):
         client.write_text("#!/usr/bin/python3\nimport json, sys\nprint(json.dumps(sys.argv[1:]))\n")
         client.chmod(0o755)
         custom = ["--model", "custom", "-p", "a single argument"]
+        output = ["--print", "--mode=json", "one literal operand"]
         for fixture, operands, expected in (
                 (UNASSIGNED, [], LEGACY),
+                (UNASSIGNED, output, [*LEGACY, *output]),
                 (SELECTED, [], ["--approval-mode=always-ask"]),
+                (SELECTED, output, ["--approval-mode=always-ask", *output]),
                 (SELECTED, custom, custom)):
             with self.subTest(fixture=fixture.name, operands=operands):
                 sizer = self.fake_sizer(fixture)

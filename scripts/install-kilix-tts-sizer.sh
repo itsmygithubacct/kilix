@@ -5,7 +5,7 @@ umask 077
 
 # RC5 selects catalog-bound speech/vision/audio and measured Bonsai preview sizing.
 # 0.2.4 adds `recommend omp`, the OMP configuration `kilix omp` applies.
-KILIX_SYSTEM_MONITOR_REF=e954ec695ac33893d1f96c1cebd2c4d84c2b9dc9
+KILIX_SYSTEM_MONITOR_REF=98f4871c73bdfb58b17a177726b82737c8411f7b
 KILIX_SYSTEM_MONITOR_REPO=https://github.com/itsmygithubacct/kilix-system-monitor.git
 GPU_TERMINAL_HOME="${GPU_TERMINAL_HOME:-$HOME/.local/gpu_terminal}"
 GPU_TERMINAL_SOURCE_HOME="${GPU_TERMINAL_SOURCE_HOME:-$GPU_TERMINAL_HOME/sources}"

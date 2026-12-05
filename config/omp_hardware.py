@@ -390,7 +390,13 @@ def launch_direct(args: list[str]) -> int:
     argv = [executable]
     if args not in (["--help"], ["-h"], ["--version"]):
         selection = selection_for_launch(write=True)
-        if not args:
+        # Print is a model turn too. Keep an explicit native model, tool or
+        # approval configuration intact when callers supply their own options.
+        options = {arg.partition("=")[0] for arg in args}
+        controls = {"--model", "--models", "--provider", "--tools", "--no-tools",
+                    "--approval-mode", "--auto-approve", "--allow-home"}
+        default_turn = not args or (args[0] in ("--print", "-p") and options.isdisjoint(controls))
+        if default_turn:
             if selection is None:
                 argv.extend(["--model", DEFAULT_MODELS["qwen-omp"], *ASK_FLAGS["qwen-omp"]])
             else:
