@@ -79,9 +79,15 @@ confirm. The older open `events.jsonl` and its `updates.jsonl`
 `resource_exhausted` and `High Load` are errors on an idle screen, as a rate
 limit is. Watch prints the change.
 
-A queue phrase finishes an attempt only when the composer is empty. A phrase
-that is still on screen while the draft remains in the composer leaves the
-attempt unresolved, and a retry does not report it queued.
+A queue phrase finishes an attempt only when the composer is empty and the
+message is not already in history. History that contains the message is
+submitted, or confirmed when the agent log has it. A queued receipt becomes
+confirmed when a later read of that log has the message, and that read sends
+no key. A phrase that is still on screen while the draft remains in the
+composer leaves the attempt unresolved, and a retry does not report it queued.
+
+A Grok frame may have blanks after the right-hand border. Those blanks and
+the border are not typed text.
 
 A tmux target is passed as `=NAME:`. That form matches the session name and
 not a longer name that only begins with it.

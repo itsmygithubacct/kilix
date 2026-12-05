@@ -221,10 +221,10 @@ class EvidenceTests(unittest.TestCase):
 
         client.on_submit = queued
         result = self.deliver(client)
-        self.assertEqual(result["status"], "queued")
-        self.assertEqual(result["evidence_level"], "queued")
-        self.assertFalse(result["delivery_verified"])
-        self.assertNotEqual(result["status"], "submitted")
+        # The marker is in history, so the visible phrase is not a queue.
+        self.assertEqual(result["status"], "submitted")
+        self.assertEqual(result["evidence_level"], "screen")
+        self.assertTrue(result["delivery_verified"])
         output, errors = io.StringIO(), io.StringIO()
         with mock.patch.object(control, "Client", return_value=client), \
                 contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
@@ -232,7 +232,7 @@ class EvidenceTests(unittest.TestCase):
                                  "--message-id", "task-1", "--text", "Read the note.",
                                  "--timeout", "1"])
         self.assertEqual(code, 0)
-        self.assertEqual(json.loads(output.getvalue())["status"], "queued")
+        self.assertEqual(json.loads(output.getvalue())["status"], "submitted")
 
     def test_transcript_under_another_projects_dir_confirms(self):
         import agent_log
@@ -590,6 +590,81 @@ class EvidenceTests(unittest.TestCase):
         untouched = tmux("capture-pane", "-t", exact, "-p")
         self.assertNotIn(marker, longer.stdout)
         self.assertNotIn(marker, untouched.stdout)
+
+    def test_r2_grok_border_trailing_blanks_are_not_typed(self):
+        def box(value):
+            body = value.ljust(30)
+            # The saved frame has blanks after the right-hand border.
+            return ("╭" + "─" * 34 + "╮\n"
+                    "│ ❯ " + body + "│  \n"
+                    "╰ Grok 4.7 · agent          ╯\n")
+
+        empty = delivery.composer(box(""), "grok")
+        self.assertTrue(empty["empty"])
+        self.assertIsNone(empty["wire_text"])
+        typed = delivery.composer(box("hello"), "grok")
+        self.assertEqual(typed["wire_text"], "hello")
+        self.assertFalse(typed["empty"])
+
+    def test_r2_marker_in_history_is_submitted_not_queued(self):
+        footer = "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt"
+        phrase = "Press up to edit queued messages"
+        client = ClaudeTerminal(footer=footer)
+        client.current = claude_screen(footer=footer)
+
+        def landed(terminal):
+            terminal.history = phrase + "\n❯ " + terminal.wire
+            terminal.current = claude_screen(history=terminal.history, footer=footer)
+
+        client.on_submit = landed
+        result = self.deliver(client)
+        self.assertEqual(result["status"], "submitted")
+        self.assertEqual(result["evidence_level"], "screen")
+        self.assertTrue(result["delivery_verified"])
+        self.assertNotEqual(result["status"], "queued")
+        self.assertEqual(client.inputs, [b"[kilix-message:task-1] Read the note.", b"\r"])
+
+    def test_r2_marker_in_history_confirms_when_the_log_has_it(self):
+        footer = "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt"
+        phrase = "Press up to edit queued messages"
+        self.plant_claude("[kilix-message:task-1] Read the note.")
+        client = ClaudeTerminal(footer=footer)
+        client.current = claude_screen(footer=footer)
+
+        def landed(terminal):
+            terminal.history = phrase + "\n❯ " + terminal.wire
+            terminal.current = claude_screen(history=terminal.history, footer=footer)
+
+        client.on_submit = landed
+        result = self.deliver(client)
+        self.assertEqual(result["status"], "confirmed")
+        self.assertEqual(result["evidence_level"], "log")
+        self.assertTrue(result["delivery_verified"])
+        self.assertEqual(client.inputs, [b"[kilix-message:task-1] Read the note.", b"\r"])
+
+    def test_r2_queued_receipt_confirms_from_the_log_without_a_key(self):
+        footer = "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt"
+        phrase = "Press up to edit queued messages"
+        client = ClaudeTerminal(footer=footer)
+        client.current = claude_screen(history=phrase, footer=footer)
+
+        def hold(terminal):
+            terminal.history = phrase
+            terminal.current = claude_screen(history=terminal.history, footer=footer)
+
+        client.on_submit = hold
+        result = self.deliver(client)
+        self.assertEqual(result["status"], "queued")
+        self.assertEqual(client.inputs, [b"[kilix-message:task-1] Read the note.", b"\r"])
+        again = self.deliver(client)
+        self.assertEqual(again["status"], "queued")
+        self.assertEqual(len(client.inputs), 2)
+        self.plant_claude("[kilix-message:task-1] Read the note.")
+        upgraded = self.deliver(client)
+        self.assertEqual(upgraded["status"], "confirmed")
+        self.assertEqual(upgraded["evidence_level"], "log")
+        self.assertTrue(upgraded["delivery_verified"])
+        self.assertEqual(len(client.inputs), 2)
 
 
 if __name__ == "__main__":

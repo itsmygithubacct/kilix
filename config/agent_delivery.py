@@ -287,8 +287,11 @@ def _grok_border(cells, *, left):
         cells = cells[1:]
         if cells and cells[0][0] in (" ", "\N{NO-BREAK SPACE}"):
             cells = cells[1:]
-    if cells and cells[-1][0] == "│":
-        cells.pop()
+    end = len(cells)
+    while end and cells[end - 1][0] in (" ", "\N{NO-BREAK SPACE}"):
+        end -= 1
+    if end and cells[end - 1][0] == "│":
+        del cells[end - 1:]
         while cells and cells[-1][0] in (" ", "\N{NO-BREAK SPACE}"):
             cells.pop()
     return cells
@@ -664,17 +667,19 @@ def deliver(client, args):
 
         def settle(identity, screen, *, collapsed):
             """Screen submission, log confirmation, or a Claude queue. Never a resend."""
-            # A phrase left over in history is not a queue while the draft
-            # is still sitting in the composer.
+            # The message in history is the evidence, even when a queue phrase
+            # is still on the screen. A phrase with an empty composer and no
+            # marker is a queue. A phrase with the draft still in the composer
+            # is not a result.
+            proved = submitted(screen)
+            if proved or collapsed:
+                if log_has(identity):
+                    return "confirmed"
+                if proved:
+                    return "submitted"
+                return None
             if queued_phrase(screen) and screen.get("empty"):
                 return "queued"
-            proved = submitted(screen)
-            if not proved and not collapsed:
-                return None
-            if log_has(identity):
-                return "confirmed"
-            if proved:
-                return "submitted"
             return None
 
         collapsed = {"value": False}
@@ -714,6 +719,20 @@ def deliver(client, args):
                 receipt["duplicate"] = True
                 if record.get("phase") in ("submitted", "deferred", "confirmed", "queued"):
                     phase = record["phase"]
+                    # A queued receipt can become confirmed when the log later
+                    # contains the marker. That read sends no key.
+                    if phase == "queued":
+                        try:
+                            identity = target()
+                        except ControlError:
+                            identity = None
+                        if (identity is not None
+                                and record.get("verification") == receipt["verification"]
+                                and record.get("process_identity") == identity_digest(identity)
+                                and log_has(identity)):
+                            record.update(phase="confirmed", verified_at=time.time())
+                            store.write(record)
+                            phase = "confirmed"
                     return {**receipt, "status": phase,
                             "delivery_verified": phase != "queued",
                             "verification": record.get("verification", receipt["verification"]),
