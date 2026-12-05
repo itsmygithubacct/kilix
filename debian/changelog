@@ -1,3 +1,9 @@
+kilix (0.2.4~rc4+omp1) UNRELEASED; urgency=medium
+
+  * Apply the OMP hardware selection when launching the client from kilix omp.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Sat, 05 Dec 2026 14:43:00 +0000
+
 kilix (0.2.4~rc4) UNRELEASED; urgency=medium
 
   * Require the engine that resumes dictation after first-use setup.

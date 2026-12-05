@@ -17,6 +17,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import sys
@@ -347,22 +348,21 @@ def selection_for_launch(*, write: bool, home: Path | None = None) -> dict | Non
     executable = sizer_executable(ensure=write)
     if executable is None:
         if write:
-            note("plebian-model-sizer is unavailable; launching with --model qwen3.8-max")
+            note("plebian-model-sizer is unavailable")
         return None
     resources = os.environ.get("PLEBIAN_OMP_RESOURCES")
     try:
         report = consult(executable, Path(resources) if resources else None)
     except SizerTooOld:
         if write:
-            note(f"{executable} predates the OMP selection; launching with --model qwen3.8-max")
+            note(f"{executable} predates the OMP selection")
         return None
     selection = report.get("selection")
     if selection is None:
         if write:
             reason = report.get("reason")
             reason = reason if isinstance(reason, str) and len(reason) <= 200 else "no assignment"
-            note(f"no local configuration for this hardware ({reason}); "
-                 "launching with --model qwen3.8-max")
+            note(f"no local configuration for this hardware ({reason})")
         return None
     check_selection(selection)
     if write:
@@ -377,3 +377,32 @@ def selection_for_launch(*, write: bool, home: Path | None = None) -> dict | Non
                  f"(context {CONTEXT_WINDOW}). Install it with `{qwen.INSTALL}` "
                  f"and serve it with `{SERVE_COMMAND}`")
     return selection
+
+
+def launch_direct(args: list[str]) -> int:
+    """Launch the literal kilix omp command in its new terminal pane."""
+    from agent_control import ASK_FLAGS, DEFAULT_MODELS
+
+    executable = shutil.which("omp")
+    if executable is None:
+        note("OMP is not installed or is missing from PATH")
+        return 127
+    argv = [executable]
+    if args not in (["--help"], ["-h"], ["--version"]):
+        selection = selection_for_launch(write=True)
+        if not args:
+            if selection is None:
+                argv.extend(["--model", DEFAULT_MODELS["qwen-omp"], *ASK_FLAGS["qwen-omp"]])
+            else:
+                argv.extend(flag for flag in ASK_FLAGS["qwen-omp"] if not flag.startswith("--tools="))
+            if Path.cwd() == Path.home():
+                argv.append("--allow-home")
+    os.execv(executable, [*argv, *args])
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(launch_direct(sys.argv[1:]))
+    except (OmpProfileError, OSError) as error:
+        note(str(error))
+        sys.exit(1)

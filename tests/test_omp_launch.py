@@ -110,6 +110,40 @@ class OmpLaunchTests(unittest.TestCase):
         self.assertEqual(self.stderr.getvalue(), "")
         self.assertEqual(self.argv(), argv)
 
+    def test_literal_kilix_omp_uses_the_sizer_inside_its_terminal(self):
+        engine = self.root / "engine"
+        binary_dir = engine / "bin"
+        binary_dir.mkdir(parents=True)
+        # Mirror kitty's boundary: consume frontend options, then run the
+        # remaining literal command as the child of the new terminal.
+        kitty = binary_dir / "kitty"
+        kitty.write_text("#!/bin/sh\nwhile [ \"$1\" = --class ] || [ \"$1\" = --config ] "
+                         "|| [ \"$1\" = -o ]; do shift 2; done\nexec \"$@\"\n")
+        kitty.chmod(0o755)
+        client = binary_dir / "omp"
+        client.write_text("#!/usr/bin/python3\nimport json, sys\nprint(json.dumps(sys.argv[1:]))\n")
+        client.chmod(0o755)
+        custom = ["--model", "custom", "-p", "a single argument"]
+        for fixture, operands, expected in (
+                (UNASSIGNED, [], LEGACY),
+                (SELECTED, [], ["--approval-mode=always-ask"]),
+                (SELECTED, custom, custom)):
+            with self.subTest(fixture=fixture.name, operands=operands):
+                sizer = self.fake_sizer(fixture)
+                previous = self.calls.read_text() if self.calls.exists() else ""
+                child_env = sandbox_env(
+                    HOME=str(self.home), PATH=f"{binary_dir}:/usr/bin:/bin",
+                    KILIX_STORAGE_HOME=str(self.home / ".local/gpu_terminal/kilix"),
+                    KILIX_PTY_BROKER="0", KILIX_TELEMETRY_DISABLE="1",
+                    KILIX_PACKAGED_ENGINE_HOME=str(engine), PLEBIAN_MODEL_SIZER=str(sizer))
+                result = subprocess.run([ROOT / "kilix", "omp", *operands], cwd=self.cwd,
+                                        env=child_env, capture_output=True, text=True,
+                                        stdin=subprocess.DEVNULL, timeout=60)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), expected)
+                self.assertEqual(self.calls.read_text(), previous + "recommend omp --json\n")
+                self.assertEqual((self.agent_dir / "models.yml").exists(), fixture == SELECTED)
+
     def test_unassigned_hardware_keeps_the_old_flags_and_writes_nothing(self):
         self.fake_sizer(UNASSIGNED)
         self.assertEqual(self.argv(), ["/bin/omp", *LEGACY])

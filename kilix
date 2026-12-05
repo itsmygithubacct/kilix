@@ -27,6 +27,7 @@
 #   ./kilix launcher          # catalog TUI: stack programs, apps, launchers
 #   ./kilix skills ...        # explicitly install/list/remove bundled agent skills
 #   ./kilix agent-control ... # bounded coding-session inspection and control
+#   ./kilix omp [args]       # open OMP with the hardware-selected profile
 #   ./kilix session ...       # managed coding runs, trust, logs and lifecycle
 #   ./kilix action ...        # structured actions and compact verified receipts
 #   ./kilix app run ID        # install/run one pinned catalog application
@@ -7408,6 +7409,13 @@ _ushell="${SHELL:-$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7)}"
 if [ "${KILIX_SHELL_INTEGRATION:-1}" != 0 ] \
      && [ -f "$KILIX_HOME/config/kilix.bashrc" ] && [ "${_ushell##*/}" = bash ]; then
   KILIX_SHELL=(-o "shell=$_ushell --rcfile $KILIX_HOME/config/kilix.bashrc")
+fi
+
+# Prepare the profile inside the new pane, where the client inherits its
+# terminal and can report setup errors. Keep all user operands literal.
+if [ "${1:-}" = omp ]; then
+  shift
+  set -- /usr/bin/python3 -B "$KILIX_HOME/config/omp_hardware.py" "$@"
 fi
 
 # --class kilix: own WM_CLASS/app_id so kilix groups separately from kitty
