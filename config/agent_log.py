@@ -119,16 +119,27 @@ def claude_user_text(raw):
     return "\n".join(parts)
 
 
+# Session ids from the sqlite lookup that produced the file grok_user_text is
+# about to read. Empty means the older updates.jsonl path, which has no prompt rows.
+_open_grok_sessions = ()
+
+
 def grok_user_text(raw):
     parts = []
+    allowed = set(_open_grok_sessions)
     for record in _records(raw):
         params = record.get("params")
         update = params.get("update") if isinstance(params, dict) else None
-        if not isinstance(update, dict) or update.get("sessionUpdate") != "user_message_chunk":
+        if isinstance(update, dict) and update.get("sessionUpdate") == "user_message_chunk":
+            content = update.get("content")
+            if isinstance(content, dict) and isinstance(content.get("text"), str):
+                parts.append(content["text"])
             continue
-        content = update.get("content")
-        if isinstance(content, dict) and isinstance(content.get("text"), str):
-            parts.append(content["text"])
+        if record.get("is_bash") is True or record.get("session_id") not in allowed:
+            continue
+        prompt = record.get("prompt")
+        if isinstance(prompt, str):
+            parts.append(prompt)
     return "".join(parts)
 
 
@@ -227,28 +238,84 @@ def _descendants(pid, proc_root):
     return found
 
 
-def grok_updates(pid, *, home=None, proc_root=None):
-    """updates.jsonl named by an open events.jsonl of this grok process or its child."""
-    sessions = _home(home) / ".grok" / "sessions"
-    if not sessions.is_dir():
-        return None
-    for candidate in (pid, *_descendants(pid, proc_root)):
-        fd_dir = _proc(proc_root) / str(candidate) / "fd"
+def _fd_targets(pid, proc_root):
+    fd_dir = _proc(proc_root) / str(pid) / "fd"
+    try:
+        links = list(fd_dir.iterdir())
+    except OSError:
+        return []
+    found = []
+    for link in links[:256]:
         try:
-            links = list(fd_dir.iterdir())
+            found.append(os.readlink(link))
         except OSError:
             continue
-        for link in links[:256]:
-            try:
-                target = os.readlink(link)
-            except OSError:
+    return found
+
+
+def _grok_sqlite_ids(pid, *, home=None, proc_root=None):
+    """Session ids named by an open agent-host session.sqlite of this process or a child."""
+    root = _home(home) / ".grok" / "agent-host" / "sessions"
+    found = []
+    for candidate in (pid, *_descendants(pid, proc_root)):
+        for target in _fd_targets(candidate, proc_root):
+            if not target.endswith("/session.sqlite") or "/.grok/agent-host/sessions/" not in target:
                 continue
-            if not target.endswith("/events.jsonl") or "/.grok/sessions/" not in target:
+            path = Path(target)
+            session_id = path.parent.name
+            if not SESSION_ID.fullmatch(session_id) or not _under(path, root):
                 continue
-            updates = Path(target).with_name("updates.jsonl")
-            if updates.is_file() and _under(updates, sessions):
-                return updates
+            if session_id not in found:
+                found.append(session_id)
+    return found
+
+
+def _prompt_history(session_ids, *, home=None):
+    """prompt_history.jsonl under ~/.grok/sessions that names one of these sessions."""
+    root = _home(home) / ".grok" / "sessions"
+    wanted = set(session_ids)
+    try:
+        children = list(root.iterdir())
+    except OSError:
+        return None
+    for directory in children[:4096]:
+        candidate = directory / "prompt_history.jsonl"
+        try:
+            if not candidate.is_file() or not _under(candidate, root):
+                continue
+        except OSError:
+            continue
+        for record in _records(_read_tail(candidate)):
+            if record.get("session_id") in wanted:
+                return candidate
     return None
+
+
+def grok_updates(pid, *, home=None, proc_root=None):
+    """Log file for this grok process.
+
+    The older layout is an open events.jsonl under ~/.grok/sessions/ and its
+    sibling updates.jsonl. Current agent-host processes hold
+    ~/.grok/agent-host/sessions/<id>/session.sqlite instead. Their prompts are
+    prompt_history.jsonl records for that session id.
+    """
+    global _open_grok_sessions
+    _open_grok_sessions = ()
+    sessions = _home(home) / ".grok" / "sessions"
+    if sessions.is_dir():
+        for candidate in (pid, *_descendants(pid, proc_root)):
+            for target in _fd_targets(candidate, proc_root):
+                if not target.endswith("/events.jsonl") or "/.grok/sessions/" not in target:
+                    continue
+                updates = Path(target).with_name("updates.jsonl")
+                if updates.is_file() and _under(updates, sessions):
+                    return updates
+    session_ids = _grok_sqlite_ids(pid, home=home, proc_root=proc_root)
+    history = _prompt_history(session_ids, home=home) if session_ids else None
+    if history is None:
+        return None
+    _open_grok_sessions = tuple(session_ids)
+    return history
 
 
 def codex_rollout(cwd, started, db_path, *, slack=CODEX_SLACK):

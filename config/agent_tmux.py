@@ -26,6 +26,22 @@ def validate_target(value):
     return value
 
 
+def tmux_target(value):
+    """Exact tmux session. A bare name is `=name:`.
+
+    tmux 3.5 still prefix-matches `=name` with no colon, and `send-keys`
+    does not accept that form. `=name:` matches the session and nothing
+    that merely starts with it. A target that already has a colon keeps
+    the rest (`=session:window.pane`). Pane and window ids are already exact.
+    """
+    name = validate_target(value)
+    if name[0] in "%@":
+        return name
+    if ":" in name:
+        return "=" + name
+    return "=" + name + ":"
+
+
 def broker_for(target):
     return hashlib.sha256(validate_target(target).encode()).hexdigest()
 
@@ -62,7 +78,7 @@ class TmuxClient:
         self._info = None
 
     def inspect(self):
-        text = self._run(["list-panes", "-t", self.target, "-F", PANE_FORMAT])
+        text = self._run(["list-panes", "-t", tmux_target(self.target), "-F", PANE_FORMAT])
         rows = [line for line in text.splitlines() if line.strip()]
         if len(rows) != 1:
             raise control.ControlError("tmux target must identify exactly one pane")
@@ -104,20 +120,21 @@ class TmuxClient:
 
     def run(self, args, payload=None):
         if args and args[0] == "get-text":
-            return self._run(["capture-pane", "-t", self.target, "-p", "-J", "-e"])
+            return self._run(["capture-pane", "-t", tmux_target(self.target), "-p", "-J", "-e"])
         raise control.ControlError("unsupported tmux screen request")
 
     def input(self, pane_id, expected, payload):
         self.resolve(pane_id, expected, input_target=True)
         if not isinstance(payload, (bytes, bytearray)) or not 0 < len(payload) <= 1024:
             raise control.ControlError("input exceeds the existing 1024-byte authorization boundary")
+        target = tmux_target(self.target)
         if payload == control.KEYS["enter"]:
-            self._run(["send-keys", "-t", self.target, "--", "Enter"])
+            self._run(["send-keys", "-t", target, "--", "Enter"])
         elif payload == control.KEYS["tab"]:
-            self._run(["send-keys", "-t", self.target, "--", "Tab"])
+            self._run(["send-keys", "-t", target, "--", "Tab"])
         elif payload == control.KEYS["escape"]:
-            self._run(["send-keys", "-t", self.target, "--", "Escape"])
+            self._run(["send-keys", "-t", target, "--", "Escape"])
         elif payload == b"\x15":
-            self._run(["send-keys", "-t", self.target, "--", "C-u"])
+            self._run(["send-keys", "-t", target, "--", "C-u"])
         else:
-            self._run(["send-keys", "-t", self.target, "-l", "--", payload.decode("utf-8")])
+            self._run(["send-keys", "-t", target, "-l", "--", payload.decode("utf-8")])

@@ -68,3 +68,20 @@ Log confirmation reads the agent files and does not launch an agent.
 - Codex: `state_5.sqlite` threads are matched by cwd and start time, read
   only. The rollout's user message is the evidence. Thread title, preview and
   first-message columns are not.
+
+Current Grok agent-host processes do not hold `events.jsonl`. The process or
+a child holds `~/.grok/agent-host/sessions/<id>/session.sqlite`. The submitted
+prompt is the `prompt` field in `~/.grok/sessions/<cwd>/prompt_history.jsonl`
+for that session id. A prompt recorded for a different session does not
+confirm. The older open `events.jsonl` and its `updates.jsonl`
+`user_message_chunk` text still confirm when that file is the one open.
+
+`resource_exhausted` and `High Load` are errors on an idle screen, as a rate
+limit is. Watch prints the change.
+
+A queue phrase finishes an attempt only when the composer is empty. A phrase
+that is still on screen while the draft remains in the composer leaves the
+attempt unresolved, and a retry does not report it queued.
+
+A tmux target is passed as `=NAME:`. That form matches the session name and
+not a longer name that only begins with it.

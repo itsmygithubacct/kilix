@@ -321,19 +321,19 @@ class EvidenceTests(unittest.TestCase):
             if args[0] == "list-panes":
                 return "123\tclaude\t0\t120\t/tmp/work\n"
             if args[0] == "capture-pane":
-                self.assertEqual(args, ["capture-pane", "-t", "agent025", "-p", "-J", "-e"])
+                self.assertEqual(args, ["capture-pane", "-t", "=agent025:", "-p", "-J", "-e"])
                 if phase["value"] == "empty":
                     return claude_screen()
                 if phase["value"] == "pasted":
                     return claude_screen(wire["value"])
                 return claude_screen(history="❯ " + wire["value"])
             if args[0] == "send-keys" and "-l" in args:
-                self.assertEqual(args[:5], ["send-keys", "-t", "agent025", "-l", "--"])
+                self.assertEqual(args[:5], ["send-keys", "-t", "=agent025:", "-l", "--"])
                 wire["value"] = args[-1]
                 phase["value"] = "pasted"
                 return ""
             if args[-1] == "Enter":
-                self.assertEqual(args, ["send-keys", "-t", "agent025", "--", "Enter"])
+                self.assertEqual(args, ["send-keys", "-t", "=agent025:", "--", "Enter"])
                 phase["value"] = "sent"
                 return ""
             raise AssertionError(args)
@@ -461,6 +461,135 @@ class EvidenceTests(unittest.TestCase):
         broken["evidence"].pop("level")
         with self.assertRaises(control.ControlError):
             actions.validate_record({"digest": "d" * 64, "phase": "final", "receipt": broken}, "task-1")
+
+    def test_bordered_grok_box_is_empty_until_text_is_typed(self):
+        def box(value):
+            body = value.ljust(30)
+            return ("╭" + "─" * 34 + "╮\n"
+                    "│ ❯ " + body + "│\n"
+                    "╰ Grok 4.7 · agent          ╯\n")
+
+        empty = delivery.composer(box(""), "grok")
+        self.assertTrue(empty["empty"])
+        self.assertIsNone(empty["wire_text"])
+        typed = delivery.composer(box("hello"), "grok")
+        self.assertEqual(typed["wire_text"], "hello")
+        self.assertFalse(typed["empty"])
+
+    def test_grok_log_comes_from_the_open_session_sqlite(self):
+        import agent_log
+        parent, child = 60, 61
+        for pid, ppid in ((parent, 1), (child, parent)):
+            directory = self.proc / str(pid)
+            directory.mkdir()
+            (directory / "stat").write_text(proc_stat(pid, ppid, 200))
+        session_id = "hostsess01234567"
+        sqlite_dir = self.home / ".grok" / "agent-host" / "sessions" / session_id
+        sqlite_dir.mkdir(parents=True)
+        (sqlite_dir / "session.sqlite").write_bytes(b"")
+        fd_dir = self.proc / str(child) / "fd"
+        fd_dir.mkdir()
+        (fd_dir / "4").symlink_to(sqlite_dir / "session.sqlite")
+        history = self.home / ".grok" / "sessions" / "encoded-cwd" / "prompt_history.jsonl"
+        history.parent.mkdir(parents=True)
+        needle = "[kilix-message:grok-now] Read the note."
+        other = "other0123456789"
+        history.write_text(json.dumps({
+            "prompt": needle, "session_id": other, "timestamp": 1, "is_bash": False,
+        }) + "\n" + json.dumps({
+            "prompt": "unrelated", "session_id": session_id, "timestamp": 2, "is_bash": False,
+        }) + "\n")
+        self.assertFalse(agent_log.confirms("grok", parent, needle))
+        with history.open("a") as stream:
+            stream.write(json.dumps({
+                "prompt": needle, "session_id": session_id, "timestamp": 3, "is_bash": False,
+            }) + "\n")
+        self.assertTrue(agent_log.confirms("grok", parent, needle))
+
+    def test_resource_exhausted_and_high_load_are_errors(self):
+        import agent_status
+        frame = "\n╭────────╮\n│ ❯       │\n╰ Grok 4.7 · agent ╯\n"
+        idle = agent_status.observe(frame, "grok")
+        self.assertEqual(idle["state"], "idle")
+        self.assertIsNone(idle["error"])
+        limited = agent_status.observe("Rate limited\n" + frame, "grok")
+        self.assertEqual(limited["error"], "rate limit")
+        high = agent_status.observe("High Load\n" + frame, "grok")
+        exhausted = agent_status.observe(
+            "Provider Error: [resource_exhausted] Error\n" + frame, "grok")
+        self.assertEqual(high["state"], "idle")
+        self.assertEqual(exhausted["state"], "idle")
+        self.assertTrue(high["error"])
+        self.assertTrue(exhausted["error"])
+        self.assertIsNotNone(agent_status.watch_event(idle, high))
+        self.assertIsNotNone(agent_status.watch_event(idle, exhausted))
+
+    def test_stale_queue_phrase_does_not_finish_a_visible_draft(self):
+        footer = "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt"
+        phrase = "Press up to edit queued messages"
+        client = ClaudeTerminal(footer=footer)
+        client.current = claude_screen(history=phrase, footer=footer)
+
+        def keep_draft(terminal):
+            terminal.current = claude_screen(terminal.wire, history=phrase, footer=footer)
+
+        client.on_submit = keep_draft
+        result = self.deliver(client)
+        self.assertNotEqual(result["status"], "queued")
+        self.assertIn(result["status"], ("uncertain", "pasting", "submitting"))
+        self.assertEqual(client.inputs, [b"[kilix-message:task-1] Read the note.", b"\r"])
+        again = self.deliver(client)
+        self.assertNotEqual(again["status"], "queued")
+        self.assertEqual(len(client.inputs), 2)
+
+    def test_dialog_clear_on_retry_reports_cleared(self):
+        import agent_status
+        client = ScreenClient([claude_screen("1"), claude_screen("1"), claude_screen()])
+        args = control.parser().parse_args([
+            "answer", "2", "--expect-broker", TARGET_BROKER,
+            "--message-id", "dialog-retry", "--option", "1", "--timeout", "1"])
+        with self.assertRaisesRegex(control.ControlError, "remains"):
+            agent_status.answer_dialog(client, args)
+        self.assertEqual(client.inputs, [b"\x15"])
+        result = agent_status.answer_dialog(client, args)
+        self.assertEqual(result["status"], "cleared")
+        self.assertEqual(client.inputs, [b"\x15"])
+
+    def test_tmux_unique_prefix_does_not_type_the_longer_session(self):
+        import subprocess
+        import agent_tmux
+        socket = "ac025r1"
+        marker = "ONLY-PREFIX-R1"
+
+        def tmux(*args):
+            return subprocess.run(["tmux", "-L", socket, *args],
+                                  capture_output=True, text=True, timeout=5)
+
+        self.addCleanup(lambda: tmux("kill-server"))
+        long_name = "ac025r1other"
+        exact = "ac025r1exact"
+        self.assertEqual(tmux("new-session", "-d", "-s", long_name).returncode, 0)
+        self.assertEqual(tmux("new-session", "-d", "-s", exact).returncode, 0)
+
+        def run(args):
+            completed = tmux(*args)
+            if completed.returncode != 0:
+                detail = (completed.stderr or completed.stdout or "").strip()
+                if any(token in detail.lower() for token in (
+                        "no server", "can't find", "session not found", "no current")):
+                    raise agent_tmux.TmuxGone("tmux session is gone")
+                raise control.ControlError(detail[:200] or "tmux command failed")
+            return completed.stdout
+
+        client = agent_tmux.TmuxClient("ac025r1oth", run=run)
+        try:
+            client.input(client.pane_id, client.broker, marker.encode())
+        except control.ControlError:
+            pass
+        longer = tmux("capture-pane", "-t", long_name, "-p")
+        untouched = tmux("capture-pane", "-t", exact, "-p")
+        self.assertNotIn(marker, longer.stdout)
+        self.assertNotIn(marker, untouched.stdout)
 
 
 if __name__ == "__main__":

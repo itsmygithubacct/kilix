@@ -280,6 +280,20 @@ def claude_composer(screen):
             "history": "\n".join(text[:top]), "screen": "\n".join(text)}
 
 
+def _grok_border(cells, *, left):
+    """Drop a box-drawing │ and the padding that belongs to the frame."""
+    cells = list(cells)
+    if left and cells and cells[0][0] == "│":
+        cells = cells[1:]
+        if cells and cells[0][0] in (" ", "\N{NO-BREAK SPACE}"):
+            cells = cells[1:]
+    if cells and cells[-1][0] == "│":
+        cells.pop()
+        while cells and cells[-1][0] in (" ", "\N{NO-BREAK SPACE}"):
+            cells.pop()
+    return cells
+
+
 def _grok_wire(cells):
     """Typed cells only. A trailing italic-grey ghost is not part of the wire."""
     visible = [(index, char, faint) for index, (char, faint, _) in enumerate(cells)
@@ -324,8 +338,11 @@ def grok_composer(screen):
     cells = list(rows[start][marker + 1:])
     if cells and cells[0][0] in (" ", "\N{NO-BREAK SPACE}"):
         cells = cells[1:]
+    # The live frame pads the prompt and closes it with a right-hand │.
+    # That border is not typed text. Continuation rows also carry the sides.
+    cells = _grok_border(cells, left=False)
     for row in rows[start + 1:bottom]:
-        cells.extend(row)
+        cells.extend(_grok_border(list(row), left=True))
     empty, wire, ghost = _grok_wire(cells)
     busy = any("[stop]" in line for line in text[:top])
     hint = any("accept suggestion" in line for line in text[bottom + 1:])
@@ -647,7 +664,9 @@ def deliver(client, args):
 
         def settle(identity, screen, *, collapsed):
             """Screen submission, log confirmation, or a Claude queue. Never a resend."""
-            if queued_phrase(screen):
+            # A phrase left over in history is not a queue while the draft
+            # is still sitting in the composer.
+            if queued_phrase(screen) and screen.get("empty"):
                 return "queued"
             proved = submitted(screen)
             if not proved and not collapsed:

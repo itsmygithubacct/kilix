@@ -25,7 +25,11 @@ QUIET = {"busy", "idle"}
 def _error_text(screen):
     if API_ERROR in screen:
         return API_ERROR
+    if "resource_exhausted" in screen:
+        return "resource_exhausted"
     lowered = screen.lower()
+    if "high load" in lowered:
+        return "high load"
     for marker in ("usage limit", "rate limit"):
         if marker in lowered:
             return marker
@@ -160,7 +164,7 @@ def answer_dialog(client, args):
                         raise control.ControlError("dialog answer is unresolved; no further key sent")
                     record["phase"] = "cleared"
                     store.write(record)
-                    return finish("answered")
+                    return finish("cleared")
                 if not options and _composer_typed(raw, agent) == args.option:
                     record["clear_sent"] = True
                     store.write(record)
