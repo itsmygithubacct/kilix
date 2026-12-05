@@ -1,3 +1,9 @@
+kilix (0.2.4~rc4+omp2+needle1+fingerlock1+content1) UNRELEASED; urgency=medium
+
+  * Align provider checks with the selected Content revision and payload.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Sat, 05 Dec 2026 18:27:31 +0000
+
 kilix (0.2.4~rc4+omp2+needle1+fingerlock1) UNRELEASED; urgency=medium
 
   * Include the Fingerlock custody revocation fix.
