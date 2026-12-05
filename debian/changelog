@@ -1,3 +1,10 @@
+kilix (0.2.4~rc4) UNRELEASED; urgency=medium
+
+  * Require the engine that resumes dictation after first-use setup.
+  * Select the Qwen 4B model defaults and hardware-specific OMP configuration.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Sat, 05 Dec 2026 14:32:00 +0000
+
 kilix (0.2.4~rc2+nvr1) UNRELEASED; urgency=medium
 
   * Select the Camera Recorder with Frigate parity, the YAMNet provider and the optional Coral installer.

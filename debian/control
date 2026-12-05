@@ -18,7 +18,7 @@ Rules-Requires-Root: no
 
 Package: kilix
 Architecture: all
-Depends: kilix-engine (>= 0.48.2+git20261127.58276dee-1+neuronte1), kilix-native, kilix-tui-utils (>= 0.3.1+packaging2),
+Depends: kilix-engine (>= 0.48.2+git20261127.58276dee-1+neuronte1+dictation3), kilix-native, kilix-tui-utils (>= 0.3.1+packaging2),
  dbus-daemon, git, polkitd, procps, python3, python3-dbus, python3-kilix-tmux (>= 0.1.0+packaging2),
  util-linux, ${misc:Depends}
 Recommends: kilix-multiplexer, tmux
