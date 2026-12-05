@@ -230,7 +230,10 @@ Use the broker from the same target record. Delivery checks identity, an empty
 composer, full paste, separate submission, and submission evidence. Use one line,
 at most 900 UTF-8 bytes including the ID prefix. Retain ID and payload for recovery;
 inspect uncertainty before retrying, never just issue a new ID. `--mode defer`
-queues a follow-up for Codex; Claude supports the default steer mode only.
+queues a follow-up for Codex; Claude and Grok support the default steer mode only.
+Grok ghost text is not a draft. `--tmux TARGET` delivers to one tmux pane with
+the same receipt. Evidence levels are in
+[agent-control evidence](agent-control-evidence.md).
 Submission does not prove acknowledgment or completion.
 
 ## Files, logs, and system queries
