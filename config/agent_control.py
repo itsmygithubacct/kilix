@@ -566,6 +566,17 @@ def validate_reasoning_effort(agent, effort):
     return effort
 
 
+def _omp_profile(args):
+    """The sizer's OMP selection for this hardware, or None when none is assigned."""
+    if getattr(args, "agent", None) != "qwen-omp":
+        return None
+    import omp_hardware
+    try:
+        return omp_hardware.selection_for_launch(write=not getattr(args, "dry_run", False))
+    except omp_hardware.OmpProfileError as exc:
+        raise ControlError(str(exc)) from exc
+
+
 def agent_argv(args, executable, cwd, deadline=float("inf"), *, interactive=True):
     """The client's argv: its own flags, then resume, then a prompt, each one
     literal item. Nothing here comes from a shell string."""
@@ -584,7 +595,13 @@ def agent_argv(args, executable, cwd, deadline=float("inf"), *, interactive=True
         resume = args.resume
         if agent == "codex":
             argv.append("resume")      # `codex resume [OPTIONS] [SESSION_ID] [PROMPT]`
+    # When plebian-model-sizer selects an OMP configuration, the profile under
+    # ~/.omp/agent carries the model and the four tools, so neither the
+    # default model flag nor a --tools list is passed.
+    omp_profile = _omp_profile(args)
     model = args.model or DEFAULT_MODELS.get(agent)
+    if omp_profile is not None and model == DEFAULT_MODELS["qwen-omp"]:
+        model = None
     if model:
         model = plain_text(model, "model", 200)
         if model.startswith("-"):
@@ -598,7 +615,10 @@ def agent_argv(args, executable, cwd, deadline=float("inf"), *, interactive=True
     if args.coding_yolo:
         from kilix_sdk import settings
         yolo = settings.coding_yolo()
-    argv.extend(YOLO_FLAGS.get(agent, []) if yolo else ASK_FLAGS.get(agent, []))
+    flags = list(YOLO_FLAGS.get(agent, []) if yolo else ASK_FLAGS.get(agent, []))
+    if omp_profile is not None:
+        flags = [flag for flag in flags if not flag.startswith("--tools")]
+    argv.extend(flags)
     if getattr(args, "trust_folder", False) and agent == "grok":
         grok_trust_is_exact(cwd, deadline=deadline)
         argv.append("--trust")         # grok records its own folder trust

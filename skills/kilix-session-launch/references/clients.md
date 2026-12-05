@@ -1,8 +1,19 @@
 # Client startup and initialization
 
 The helper starts interactive `codex`, `claude`, `kimi`, `grok` or
-`qwen-omp` (`omp --model qwen3.8-max` unless `--model` is given) directly,
+`qwen-omp` (the sizer's selection when this hardware is assigned, otherwise
+`omp --model qwen3.8-max` unless `--model` is given) directly,
 with an optional `--model MODEL` (never starting with `-`).
+- OMP hardware selection: before starting qwen-omp, Kilix asks its pinned
+  `plebian-model-sizer recommend omp`. When the sizer selects a configuration
+  (one NVIDIA GPU of about 6 GB: `llama.cpp/qwen3.5-4b-q4_k_m` at context
+  32,768 with `read`, `bash`, `edit` and `write`), Kilix writes
+  `~/.omp/agent/config.yml`, `SYSTEM.md` and `models.yml` when none of them
+  exists, never overwrites one, and passes neither `--model qwen3.8-max` nor a
+  `--tools` list. The model is served on `127.0.0.1:18084` by
+  `kilix llama serve --model-id qwen3.5-4b-q4km --port 18084` after
+  `kilix models install qwen3.5-4b-q4km`. With no sizer, or no selection for
+  the hardware, the flags below apply unchanged.
 - Approvals: a client's approval-skip flag is added only with
   `--coding-yolo`, and then only when Kilix's coding-yolo setting is on.
   Otherwise omp, which approves every tool by default, is started with
