@@ -4,8 +4,9 @@ set -euo pipefail
 umask 077
 
 # RC5 selects catalog-bound speech/vision/audio and measured Bonsai preview sizing.
-# 0.2.4 adds `recommend omp`, the OMP configuration `kilix omp` applies.
-KILIX_SYSTEM_MONITOR_REF=98f4871c73bdfb58b17a177726b82737c8411f7b
+# 0.2.4 adds `recommend omp`, the OMP configuration `kilix omp` applies, for
+# one NVIDIA GPU of about 6 GB (context 32,768) or about 4 GB (16,384).
+KILIX_SYSTEM_MONITOR_REF=88021cd85c94e4da3ad52b920aeb64ee46c7c7d6
 KILIX_SYSTEM_MONITOR_REPO=https://github.com/itsmygithubacct/kilix-system-monitor.git
 GPU_TERMINAL_HOME="${GPU_TERMINAL_HOME:-$HOME/.local/gpu_terminal}"
 GPU_TERMINAL_SOURCE_HOME="${GPU_TERMINAL_SOURCE_HOME:-$GPU_TERMINAL_HOME/sources}"

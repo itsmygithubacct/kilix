@@ -1,3 +1,10 @@
+kilix (0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb1) UNRELEASED; urgency=medium
+
+  * Apply the sizer's OMP configuration to one NVIDIA GPU of about 4 GB at
+    context 16,384, and name the selected context in the serve command.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Sun, 06 Dec 2026 12:00:00 +0000
+
 kilix (0.2.4~rc4+omp2+needle1+fingerlock1+content1) UNRELEASED; urgency=medium
 
   * Align provider checks with the selected Content revision and payload.

@@ -1,0 +1,38 @@
+{
+  "schema": "plebian.models.omp-configuration/v1-development",
+  "resource_source": "provided",
+  "qualification_eligible": false,
+  "hardware_class": null,
+  "hardware_class_rule": null,
+  "hardware_class_rules": [
+    {
+      "name": "nvidia-about-6gb",
+      "gpu_count": 1,
+      "backend": "cuda",
+      "total_bytes_min": 5905580032,
+      "total_bytes_max": 6979321856,
+      "measured_total_bytes": 6442450944,
+      "measured_load_bytes": 3401580544,
+      "context_window": 32768,
+      "fresh_seconds": 300
+    },
+    {
+      "name": "nvidia-about-4gb",
+      "gpu_count": 1,
+      "backend": "cuda",
+      "total_bytes_min": 3758096384,
+      "total_bytes_max": 4831838208,
+      "measured_total_bytes": 4294967296,
+      "measured_load_bytes": 3607101440,
+      "context_window": 16384,
+      "fresh_seconds": 300
+    }
+  ],
+  "gpu": {
+    "index": 0,
+    "total_bytes": 8589934592,
+    "available_bytes": 7759462400
+  },
+  "selection": null,
+  "reason": "no OMP configuration is assigned for this hardware"
+}

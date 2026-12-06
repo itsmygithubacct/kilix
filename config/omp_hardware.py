@@ -9,7 +9,9 @@ when the sizer assigns nothing to this hardware, the launch keeps its
 default flags.
 
 The model is served by `kilix llama serve` (kilix-llm) on the loopback
-port the Qwen3.5-4B Q4_K_M offer names; see qwen35_q4km.
+port the Qwen3.5-4B Q4_K_M offer names; see qwen35_q4km. The sizer assigns
+context 32,768 to a GPU of about 6 GB and 16,384 to one of about 4 GB; the
+profile and the serve command use the context the selection names.
 """
 from __future__ import annotations
 
@@ -28,9 +30,16 @@ import qwen35_q4km as qwen
 SCHEMA = "plebian.models.omp-configuration/v1-development"
 ROLE = "llama.cpp/" + qwen.OMP_ID
 CONTEXT_WINDOW = qwen.CONTEXT
+# Contexts the sizer may assign: about 6 GB at 32,768, about 4 GB at 16,384.
+CONTEXT_WINDOWS = (qwen.CONTEXT, 16384)
 SERVER_HOST = "127.0.0.1"
 SERVER_BASE_URL = f"http://{SERVER_HOST}:{qwen.OMP_PORT}/v1"
 SERVE_COMMAND = f"kilix llama serve --model-id {qwen.ID} --port {qwen.OMP_PORT}"
+
+
+def serve_command(context: int) -> str:
+    """The command that serves the assigned model at the selected context."""
+    return f"{SERVE_COMMAND} --ctx {context}"
 SESSION_TOOLS = ("read", "bash", "edit", "write")
 FORBIDDEN_MODEL = "qwen3.8-max"
 PROFILE_FILES = ("config.yml", "SYSTEM.md", "models.yml")
@@ -154,7 +163,7 @@ def _check_config(text: str) -> None:
             + (f"; changed {', '.join(changed)}" if changed else ""))
 
 
-def _check_models(text: str) -> None:
+def _check_models(text: str, context: int = CONTEXT_WINDOW) -> None:
     if any(token in text for token in ("apiKey", "oauth", "qwen3.8-max", "!", "kilix-needle")):
         raise OmpProfileError("models.yml contains a forbidden entry")
     if "\n  llama.cpp:\n" not in "\n" + text:
@@ -165,7 +174,8 @@ def _check_models(text: str) -> None:
     ]
     if providers != ["llama.cpp"]:
         raise OmpProfileError("models.yml must name only the llama.cpp provider")
-    if f"id: {qwen.OMP_ID}" not in text or f"contextWindow: {CONTEXT_WINDOW}" not in text:
+    windows = [line.strip() for line in text.splitlines() if line.strip().startswith("contextWindow:")]
+    if f"id: {qwen.OMP_ID}" not in text or windows != [f"contextWindow: {context}"]:
         raise OmpProfileError("models.yml is missing the assigned model")
     if f"baseUrl: {SERVER_BASE_URL}" not in text:
         raise OmpProfileError("models.yml is missing the assigned server")
@@ -187,7 +197,8 @@ def _check_prompt(text: str) -> None:
 def check_selection(selection: dict) -> None:
     if not isinstance(selection, dict):
         raise OmpProfileError("OMP selection is not an object")
-    if selection.get("role") != ROLE or selection.get("context_window") != CONTEXT_WINDOW:
+    context = selection.get("context_window")
+    if selection.get("role") != ROLE or type(context) is not int or context not in CONTEXT_WINDOWS:
         raise OmpProfileError("OMP selection is not the assigned model")
     if selection.get("session_tools") != list(SESSION_TOOLS):
         raise OmpProfileError("OMP selection tools are not read, bash, edit, and write")
@@ -212,7 +223,7 @@ def check_selection(selection: dict) -> None:
             raise OmpProfileError(f"{name} is not a bounded profile file")
     _check_config(files["config.yml"])
     _check_prompt(files["SYSTEM.md"])
-    _check_models(files["models.yml"])
+    _check_models(files["models.yml"], context)
 
 
 def _create_exclusive(path: Path, text: str) -> None:
@@ -374,8 +385,8 @@ def selection_for_launch(*, write: bool, home: Path | None = None) -> dict | Non
                  f"{ROLE} profile was not written over them")
         if not server_listening():
             note(f"nothing is listening at {SERVER_BASE_URL} for {ROLE} "
-                 f"(context {CONTEXT_WINDOW}). Install it with `{qwen.INSTALL}` "
-                 f"and serve it with `{SERVE_COMMAND}`")
+                 f"(context {selection['context_window']}). Install it with `{qwen.INSTALL}` "
+                 f"and serve it with `{serve_command(selection['context_window'])}`")
     return selection
 
 

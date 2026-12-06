@@ -23,7 +23,8 @@ import qwen35_q4km as qwen
 
 FIXTURES = ROOT / "tests" / "fixtures"
 SELECTED = FIXTURES / "omp-sizer-6gb-selected.json"
-UNASSIGNED = FIXTURES / "omp-sizer-4gb-none.json"
+SELECTED_4GB = FIXTURES / "omp-sizer-4gb-selected.json"
+UNASSIGNED = FIXTURES / "omp-sizer-8gb-none.json"
 LEGACY = ["--model", "qwen3.8-max", "--approval-mode=always-ask",
           "--tools=" + ",".join(control.OMP_NON_YOLO_TOOLS)]
 MIB = 1024 ** 2
@@ -110,6 +111,40 @@ class OmpLaunchTests(unittest.TestCase):
         self.assertEqual(self.stderr.getvalue(), "")
         self.assertEqual(self.argv(), argv)
 
+    def test_four_gigabyte_selection_writes_the_16384_profile(self):
+        self.fake_sizer(SELECTED_4GB)
+        self.assertEqual(self.argv(), ["/bin/omp", "--approval-mode=always-ask"])
+        selection = json.loads(SELECTED_4GB.read_text())["selection"]
+        self.assertEqual(selection["context_window"], 16384)
+        for name in ("config.yml", "SYSTEM.md", "models.yml"):
+            self.assertEqual((self.agent_dir / name).read_text(), selection["files"][name], name)
+        models = (self.agent_dir / "models.yml").read_text()
+        self.assertIn("contextWindow: 16384\n", models)
+        self.assertNotIn("32768", models)
+        self.assertEqual(self.stderr.getvalue(), "")
+
+    def test_a_context_the_sizer_does_not_assign_is_refused(self):
+        for context in (8192, 32769, "16384", None):
+            with self.subTest(context=context):
+                selection = json.loads(SELECTED_4GB.read_text())["selection"]
+                selection["context_window"] = context
+                with self.assertRaisesRegex(omp_hardware.OmpProfileError, "assigned model"):
+                    omp_hardware.check_selection(selection)
+
+    def test_models_yml_must_name_the_selected_context(self):
+        small = json.loads(SELECTED_4GB.read_text())["selection"]
+        large = json.loads(SELECTED.read_text())["selection"]
+        omp_hardware.check_selection(small)
+        omp_hardware.check_selection(large)
+        small["files"]["models.yml"] = large["files"]["models.yml"]
+        with self.assertRaisesRegex(omp_hardware.OmpProfileError, "assigned model"):
+            omp_hardware.check_selection(small)
+        doubled = json.loads(SELECTED_4GB.read_text())["selection"]
+        doubled["files"]["models.yml"] = doubled["files"]["models.yml"].replace(
+            "contextWindow: 16384\n", "contextWindow: 16384\n        contextWindow: 32768\n")
+        with self.assertRaisesRegex(omp_hardware.OmpProfileError, "assigned model"):
+            omp_hardware.check_selection(doubled)
+
     def test_literal_kilix_omp_uses_the_sizer_inside_its_terminal(self):
         engine = self.root / "engine"
         binary_dir = engine / "bin"
@@ -130,7 +165,8 @@ class OmpLaunchTests(unittest.TestCase):
                 (UNASSIGNED, output, [*LEGACY, *output]),
                 (SELECTED, [], ["--approval-mode=always-ask"]),
                 (SELECTED, output, ["--approval-mode=always-ask", *output]),
-                (SELECTED, custom, custom)):
+                (SELECTED, custom, custom),
+                (SELECTED_4GB, output, ["--approval-mode=always-ask", *output])):
             with self.subTest(fixture=fixture.name, operands=operands):
                 sizer = self.fake_sizer(fixture)
                 previous = self.calls.read_text() if self.calls.exists() else ""
@@ -145,7 +181,7 @@ class OmpLaunchTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(json.loads(result.stdout), expected)
                 self.assertEqual(self.calls.read_text(), previous + "recommend omp --json\n")
-                self.assertEqual((self.agent_dir / "models.yml").exists(), fixture == SELECTED)
+                self.assertEqual((self.agent_dir / "models.yml").exists(), fixture != UNASSIGNED)
 
     def test_unassigned_hardware_keeps_the_old_flags_and_writes_nothing(self):
         self.fake_sizer(UNASSIGNED)
@@ -220,7 +256,18 @@ class OmpLaunchTests(unittest.TestCase):
         message = self.stderr.getvalue()
         self.assertIn(f"127.0.0.1:{qwen.OMP_PORT}", message)
         self.assertIn("kilix models install qwen3.5-4b-q4km", message)
-        self.assertIn(f"kilix llama serve --model-id qwen3.5-4b-q4km --port {qwen.OMP_PORT}", message)
+        self.assertIn(f"kilix llama serve --model-id qwen3.5-4b-q4km --port {qwen.OMP_PORT} "
+                      "--ctx 32768", message)
+        self.assertIn("(context 32768)", message)
+
+    def test_a_missing_four_gigabyte_server_is_served_at_16384(self):
+        self.fake_sizer(SELECTED_4GB)
+        self.listening.return_value = False
+        self.argv()
+        message = self.stderr.getvalue()
+        self.assertIn(f"kilix llama serve --model-id qwen3.5-4b-q4km --port {qwen.OMP_PORT} "
+                      "--ctx 16384", message)
+        self.assertIn("(context 16384)", message)
 
     def test_existing_mcp_servers_are_disabled_on_first_use(self):
         self.fake_sizer(SELECTED)
@@ -327,11 +374,18 @@ class PinnedSizerContractTests(unittest.TestCase):
         canned = json.loads(SELECTED.read_text())
         self.assertEqual(report["selection"], canned["selection"])
 
-    def test_four_and_eight_gigabyte_gpus_are_unassigned(self):
-        for total, free in ((4096, 4020), (8192, 7400)):
-            report = self.recommend(total, free)
-            self.assertIsNone(report["selection"], total)
-            self.assertEqual(report["reason"], "no OMP configuration is assigned for this hardware")
+    def test_four_gigabyte_quadro_m2000m_gets_the_16384_profile_kilix_accepts(self):
+        report = self.recommend(4096, 4020)
+        omp_hardware.check_selection(report["selection"])
+        self.assertEqual(report["hardware_class"], "nvidia-about-4gb")
+        self.assertEqual(report["selection"]["context_window"], 16384)
+        canned = json.loads(SELECTED_4GB.read_text())
+        self.assertEqual(report["selection"], canned["selection"])
+
+    def test_eight_gigabyte_gpu_is_unassigned(self):
+        report = self.recommend(8192, 7400)
+        self.assertIsNone(report["selection"])
+        self.assertEqual(report["reason"], "no OMP configuration is assigned for this hardware")
 
 
 if __name__ == "__main__":
