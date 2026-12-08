@@ -24,6 +24,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import urllib.request
 
 import qwen35_q4km as qwen
 
@@ -104,6 +105,57 @@ def sizer_executable(*, ensure: bool = False) -> str | None:
         raise OmpProfileError("PLEBIAN_MODEL_SIZER is not an executable file")
     import system_llm
     return system_llm.sizer_executable(ensure=ensure)
+
+
+# The sizer's reason when the class matches but its load is not free.
+FREE_MEMORY_REASON = "the measured llama.cpp Vulkan load does not fit in free GPU memory"
+
+
+def served_model(timeout: float = 1.0) -> tuple[str, int] | None:
+    """The model file name and context the local OMP server reports, or None.
+
+    llama-server's /props names the GGUF it loaded and its per-slot context.
+    The request stays on loopback and ignores any proxy setting.
+    """
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(f"http://{SERVER_HOST}:{qwen.OMP_PORT}/props", timeout=timeout) as reply:
+            body = reply.read(1024 * 1024 + 1)
+    except (OSError, ValueError):
+        return None
+    if len(body) > 1024 * 1024:
+        return None
+    try:
+        props = json.loads(body)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(props, dict):
+        return None
+    path = props.get("model_path")
+    settings = props.get("default_generation_settings")
+    context = settings.get("n_ctx") if isinstance(settings, dict) else None
+    if not isinstance(path, str) or type(context) is not int:
+        return None
+    return Path(path).name, context
+
+
+def credit_server_load(snapshot: dict, rule: dict) -> dict | None:
+    """The snapshot with the class's measured load counted as free GPU memory.
+
+    Used only while this class's own server is already running, so its load
+    is the memory the sizer found missing. Capped at the device's total.
+    """
+    gpus = snapshot.get("gpus") if isinstance(snapshot, dict) else None
+    load = rule.get("measured_load_bytes") if isinstance(rule, dict) else None
+    if not isinstance(gpus, list) or len(gpus) != 1 or not isinstance(gpus[0], dict):
+        return None
+    if type(load) is not int or load <= 0:
+        return None
+    total, available = gpus[0].get("total_bytes"), gpus[0].get("available_bytes")
+    if type(total) is not int or type(available) is not int:
+        return None
+    device = dict(gpus[0], available_bytes=min(total, available + load))
+    return dict(snapshot, gpus=[device])
 
 
 def server_listening(timeout: float = 0.3) -> bool:
@@ -336,6 +388,51 @@ def consult(executable: str, resources: Path | None) -> dict:
     return report
 
 
+def take_snapshot(executable: str) -> dict:
+    """The sizer's live resource snapshot."""
+    try:
+        done = subprocess.run([executable, "snapshot", "--json"], stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise OmpProfileError("plebian-model-sizer could not be run") from exc
+    if done.returncode != 0 or len(done.stdout) > 1024 * 1024:
+        raise OmpProfileError("plebian-model-sizer snapshot failed")
+    try:
+        snapshot = json.loads(done.stdout)
+    except json.JSONDecodeError as exc:
+        raise OmpProfileError("plebian-model-sizer snapshot is not JSON") from exc
+    if not isinstance(snapshot, dict):
+        raise OmpProfileError("plebian-model-sizer snapshot is not an object")
+    return snapshot
+
+
+def consult_crediting_server(executable: str, report: dict) -> tuple[dict, bool]:
+    """Ask again with the running OMP server's load counted as free.
+
+    The server `kilix omp` needs holds the very memory the sizer checks for,
+    so once it runs the live answer is no selection. When the only objection
+    is free memory and the server on the OMP port has loaded the pinned
+    weights at the class's context, the sizer decides again on a snapshot
+    where that load is free. Anything else keeps the first answer.
+    """
+    rule = report.get("hardware_class_rule")
+    if report.get("selection") is not None or report.get("reason") != FREE_MEMORY_REASON \
+            or not isinstance(rule, dict):
+        return report, False
+    if served_model() != (qwen.FILE_NAME, rule.get("context_window")):
+        return report, False
+    credited = credit_server_load(take_snapshot(executable), rule)
+    if credited is None:
+        return report, False
+    with tempfile.TemporaryDirectory(prefix="kilix-omp-") as directory:
+        path = Path(directory) / "resources.json"
+        path.write_text(json.dumps(credited))
+        second = consult(executable, path)
+    if second.get("selection") is None:
+        return report, False
+    return second, True
+
+
 def _differs(selection: dict, directory: Path, names: list[str]) -> list[str]:
     changed = []
     for name in names:
@@ -368,6 +465,9 @@ def selection_for_launch(*, write: bool, home: Path | None = None) -> dict | Non
         if write:
             note(f"{executable} predates the OMP selection")
         return None
+    credited = False
+    if not resources:
+        report, credited = consult_crediting_server(executable, report)
     selection = report.get("selection")
     if selection is None:
         if write:
@@ -377,6 +477,9 @@ def selection_for_launch(*, write: bool, home: Path | None = None) -> dict | Non
         return None
     check_selection(selection)
     if write:
+        if credited:
+            note(f"counted the {ROLE} server already running at {SERVER_BASE_URL} "
+                 f"(context {selection['context_window']}) as free GPU memory")
         directory = agent_dir(home)
         result = apply_profile(selection, directory)
         changed = _differs(selection, directory, result["preserved"])
@@ -386,7 +489,9 @@ def selection_for_launch(*, write: bool, home: Path | None = None) -> dict | Non
         if not server_listening():
             note(f"nothing is listening at {SERVER_BASE_URL} for {ROLE} "
                  f"(context {selection['context_window']}). Install it with `{qwen.INSTALL}` "
-                 f"and serve it with `{serve_command(selection['context_window'])}`")
+                 f"and serve it with `{serve_command(selection['context_window'])}`. "
+                 f"If it asks for a device, add `--device` with the NVIDIA GPU "
+                 f"`kilix llama devices` lists")
     return selection
 
 
