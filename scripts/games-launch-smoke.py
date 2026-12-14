@@ -100,11 +100,11 @@ QUIT_KEYS: dict[str, tuple[str, ...]] = {
     "pleb-tower": ("esc", "down", "down", "down", "enter"),
 }
 
-# How to get from a fresh title into play, for the games where that is known
-# (each checked on a fresh profile, by looking at the frames). Games that are
-# not listed are only checked to their title. With no save, the first title
-# item is the new game in each of these.
+# Checked from fresh profiles by inspecting the frames or text output.
+# Use catalog IDs here. The WSL wrappers supply aliases for their IDs.
 START_KEYS: dict[str, tuple[str, ...]] = {
+    "solitaire": ("d",),                                # Deal from the stock
+    "tictactoe-tui": ("enter", "enter"),                # Play, place the first mark
     "kilix-solitaire": ("enter",),                       # New Klondike
     "kilix-minesweeper": ("enter",),                     # New survey
     "kilix-pinball": ("enter",),                         # Start game
@@ -120,10 +120,18 @@ START_KEYS: dict[str, tuple[str, ...]] = {
     "kilix-hangman": ("enter", "enter"),                 # Classic, Start
     "kilix-land": ("enter", "enter"),                    # Start, first hero
     "kilix-fantasy": ("enter", "enter"),                 # New Journey, Standard
-    "legend-of-kilix": ("enter", "enter"),               # New Journey, slot 1
+    "legend-of-kilix": ("enter", "enter", "c"),          # Journey, slot 1, close cinematic
     "pleb-tower": ("enter", "enter", "enter"),           # Deploy, Holdout, first map
-    "bashed-earth": ("enter", "enter", "enter"),         # Campaign, battle 1, briefing
+    "bashed-earth": ("enter", "enter", "enter", "enter"),  # First battle, finish shopping
     "kilix-rancher": ("down", "enter", "enter"),         # New Ranch, keep the name
+    "chess-bash": ("enter", "enter", "up", "enter"),    # Quick Battle, Begin battle
+    "pleb-plant-grower": ("enter", "enter", "enter", "enter"),  # Tend plant, choose plant and pot
+    # Enter Story, choose a hero and a stage, then dismiss the stage card.
+    "screemage-nukem-dingie-gerbils": ("enter", "enter", "enter", "enter", "enter"),
+    # Accept the party names and preferences to reach Maple Loop.
+    "pleb-bound": ("enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter"),
+    # Create a runner and advance through the opening pages to the street.
+    "chumrunner": ("enter", "enter", "enter", "enter", "enter", "enter", "enter"),
     "tictactoe-gfx": ("enter", "down", "down", "down", "down", "enter"),  # New game, Start
 }
 # Sent once play has begun: each must be followed by a new frame.
@@ -166,6 +174,7 @@ class FakeKittyTerminal:
         self.images = 0
         self.visible = 0
         self.alternate_screen = False
+        self.application_cursor = False
         self.output = bytearray()
 
     @property
@@ -335,13 +344,17 @@ class FakeKittyTerminal:
             self.reply(b"\x1bP>|kitty(0.40.0)\x1b\\")
         elif final in (b"h", b"l") and private == b"?":
             for mode in params.split(b";"):
-                if mode in (b"1049", b"47", b"1047"):
+                if mode == b"1":
+                    self.application_cursor = final == b"h"
+                elif mode in (b"1049", b"47", b"1047"):
                     self.alternate_screen = final == b"h"
 
     def key(self, name: str, *, release: bool = True) -> bytes:
         flags = self.keyboard_flags
         if name in _ARROWS:
             final = _ARROWS[name]
+            if self.application_cursor and not flags:  # curses keypad mode
+                return b"\x1bO" + final
             if flags & 2 and release:
                 return b"\x1b[" + final + b"\x1b[1;1:3" + final
             return b"\x1b[" + final

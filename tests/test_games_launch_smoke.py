@@ -8,6 +8,7 @@ the title screen, never draw).
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import sys
 import tempfile
@@ -110,6 +111,13 @@ class FakeTerminalTests(unittest.TestCase):
         terminal.feed(b"\x1b[>3u")
         self.assertEqual(terminal.key("left"), b"\x1b[D\x1b[1;1:3D")
         self.assertEqual(terminal.key("ctrl-q"), b"\x1b[113;5u\x1b[113;5:3u")
+
+    def test_application_cursor_keys_follow_curses_keypad_mode(self):
+        terminal = smoke.FakeKittyTerminal(-1)
+        terminal.feed(b"\x1b[?1h\x1b=")
+        self.assertEqual(terminal.key("right"), b"\x1bOC")
+        terminal.feed(b"\x1b[?1l\x1b>")
+        self.assertEqual(terminal.key("right"), b"\x1b[C")
 
     def test_split_sequences_and_text_are_counted(self):
         terminal = smoke.FakeKittyTerminal(-1)
@@ -257,31 +265,50 @@ class SmokeVerdictTests(unittest.TestCase):
         for player in smoke.AUDIO_PLAYERS:
             self.assertTrue(os.access(Path(stubs) / player, os.X_OK))
 
+    def test_catalog_and_wsl_have_a_play_path_for_every_game(self):
+        path = ROOT / "third_party/kilix-content/src/kilix_content/catalog/plebian.json"
+        games = {r["id"] for r in json.loads(path.read_text())["content"]
+                 if r["kind"] == "game" and r["source"]["type"] == "git"}
+        self.assertEqual(set(smoke.START_KEYS), games)
+        wrappers = json.loads((ROOT / "windows/wsl/game-catalog.json").read_text())
+        for entry in wrappers:
+            names = (entry["name"], *entry.get("aliases", ()))
+            keys = smoke.start_keys_for(names[0], names[1:])
+            self.assertTrue(keys, names)
+            self.assertEqual(keys, smoke.START_KEYS[next(name for name in names if name in games)])
+        self.assertEqual(smoke.start_keys_for("chess-bash"), ("enter", "enter", "up", "enter"))
+        self.assertEqual(smoke.start_keys_for("solitaire-tui", ("solitaire",)), ("d",))
+
+    def test_play_keys_advance_past_the_armory_cinematic_and_stage_card(self):
+        self.assertEqual(smoke.start_keys_for("bashed-earth"), ("enter",) * 4)
+        self.assertEqual(smoke.start_keys_for("legend-of-kilix"), ("enter", "enter", "c"))
+        self.assertEqual(smoke.start_keys_for("screemage-nukem-dingie-gerbils"), ("enter",) * 5)
+
     def test_start_runs_from_main_and_a_freeze_fails_the_check(self):
         bindir = Path(self.temp.name) / "bin"
         bindir.mkdir()
         for name, mode in (("kilix-solitaire", "freezes"), ("joustix", "plays"),
-                           ("chess-bash", "good")):
+                           ("test-title-only", "good")):
             wrapper = bindir / name
             wrapper.write_text(f"#!/bin/sh\nexec {sys.executable} {self.game} {mode}\n")
             wrapper.chmod(0o755)
         output = Path(self.temp.name) / "out.json"
         status = smoke.main(["--binary-dir", str(bindir), "--seconds", "3", "--start",
                              "--require-clean-quit", "--json", str(output),
-                             "kilix-solitaire", "joustix", "chess-bash"])
-        results = {r["game"]: r for r in __import__("json").loads(output.read_text())}
+                             "kilix-solitaire", "joustix", "test-title-only"])
+        results = {r["game"]: r for r in json.loads(output.read_text())}
         self.assertEqual(status, 1)
         self.assertIs(results["kilix-solitaire"]["played"], False)
         self.assertTrue(results["kilix-solitaire"]["clean"])   # the title run still quit
         self.assertIs(results["joustix"]["played"], True)
         self.assertEqual(results["joustix"]["start_keys"], list(smoke.START_KEYS["joustix"]))
-        self.assertIsNone(results["chess-bash"]["played"])      # no known start key
+        self.assertIsNone(results["test-title-only"]["played"])      # no known start key
         # Without --start nothing is played and the title check passes.
         self.assertEqual(smoke.main(["--binary-dir", str(bindir), "--seconds", "3",
                                      "kilix-solitaire"]), 0)
         self.assertEqual(smoke.start_keys_for("kilix-lander", ("terminal-lander",)),
                          smoke.START_KEYS["terminal-lander"])
-        self.assertEqual(smoke.start_keys_for("chess-bash"), ())
+        self.assertEqual(smoke.start_keys_for("test-title-only"), ())
 
     def test_launch_environment_never_reaches_a_kilix_tab(self):
         with mock.patch.dict(os.environ, KITTY_LISTEN_ON="unix:@x", KITTY_WINDOW_ID="3",

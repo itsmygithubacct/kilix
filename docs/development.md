@@ -80,6 +80,11 @@ launcher so that an isolated interpreter remains usable at runtime.
 
 ## Checking that catalog games start
 
+Dedicated game tabs pass `--hold-on-error` to `kilix games play GAME`.
+If a terminal game fails, the tab shows its exit status and waits for Enter.
+Successful exits close the tab immediately. Direct shell launches retain
+the usual exit behavior.
+
 `kilix games play GAME --setup-only` proves that a game fetches and builds,
 not that it starts. Before pinning a game, run the launch smoke check:
 
@@ -111,19 +116,18 @@ of a WSL companion generation, built from the archives
 checks every game in `DIR/../game-catalog.json`. A game named by its Kilix
 catalog id (a wrapper alias) gets that id's quit path.
 
-`--start` also starts play, which a title screen alone does not prove: a
-game can draw its title and then freeze on New Game. For every game with a
-known way in from a fresh title (`START_KEYS` in the script, usually Enter
-on the first menu item), it runs the installed binary (or the
-`--binary-dir` wrapper) a second time with a throwaway HOME and XDG
-directories, so no real save or setting is read or written, and with the
-audio players replaced by stubs that fail, so nothing plays aloud. It sends
-the start keys, waits for play to begin, then sends a few arrow keys and
-fails the game if any of them is not followed by a new frame, or if the game
-exits. This run uses a 1210 x 820 pixel window, a width that is not a
-multiple of 32 (Kilix Solitaire's damage tracking froze at such widths).
-`--start-keys enter,enter GAME` tries a sequence for named games. When you
-find the way into a game that is not listed, add it to `START_KEYS`.
+With `--start`, the smoke check launches each catalog game a second time to
+catch hangs after the title screen. `START_KEYS` lists the route into play
+for each game. The test uses a temporary home directory and XDG directories
+and stubs the audio players. It sends the start sequence and then presses
+Right, Left and Right. Each key must produce a fresh image or visible text.
+A game that exits during this sequence fails the check. The 1210 × 820
+window also exercises the uneven tile width that froze Kilix Solitaire.
+
+Use `--start-keys enter,enter GAME` to try a sequence. When adding a game,
+inspect the frames from a fresh profile to confirm that the keys reach
+play, then add the sequence under its catalog ID. The WSL wrapper can
+supply this ID as an alias.
 
 ## Release checklist
 
