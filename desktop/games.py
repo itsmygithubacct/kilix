@@ -19,6 +19,7 @@ import configparser
 import hashlib
 import os
 import shutil
+import subprocess
 import sys
 import tarfile
 import zipfile
@@ -584,11 +585,31 @@ def _launch_dosbox(payload):
     raise SystemExit("kilix games: no display (run inside kilix or X)")
 
 
-def _launch_native(exe):
-    # a native terminal game (Bashed Earth, Terminal Lander) that speaks the
-    # kitty graphics protocol itself: runs right here in the tab
-    os.chdir(os.path.dirname(exe))
-    os.execv(exe, [exe])
+def _launch_native(exe, *, hold_on_error=False):
+    directory = os.path.dirname(exe)
+    if not hold_on_error or not sys.stdin.isatty():
+        # A direct invocation belongs to the caller's shell or script.
+        os.chdir(directory)
+        os.execv(exe, [exe])
+
+    # A dedicated game tab disappears when its command exits. Wait for the
+    # game to restore the screen before displaying a launch failure.
+    try:
+        status = subprocess.run([exe], cwd=directory).returncode
+    except OSError as error:
+        print(f"kilix games: {error}", file=sys.stderr)
+        status = 126
+    except KeyboardInterrupt:
+        raise SystemExit(130)
+    if status:
+        status = 128 - status if status < 0 else status
+        print(f"kilix games: {os.path.basename(exe)} exited with status {status}",
+              file=sys.stderr)
+        try:
+            input("\n[Enter to close]")
+        except (EOFError, KeyboardInterrupt):
+            pass
+        raise SystemExit(status)
 
 
 def _launch_desktop_app(game):
@@ -612,7 +633,8 @@ def main():
             f"kilix games: cannot initialize shared settings: {error}")
     args = [a for a in sys.argv[1:]]
     setup_only = "--setup-only" in args
-    args = [a for a in args if a != "--setup-only"]
+    hold_on_error = "--hold-on-error" in args
+    args = [a for a in args if a not in ("--setup-only", "--hold-on-error")]
     game = args[0] if args else "doom"
     if ((game in GAMES or game in DESKTOP_APP_GAMES)
             and not game_enabled(game)):
@@ -649,7 +671,7 @@ def main():
     elif game == "dosbox":
         _launch_dosbox(payload)
     else:
-        _launch_native(payload)
+        _launch_native(payload, hold_on_error=hold_on_error)
 
 
 if __name__ == "__main__":

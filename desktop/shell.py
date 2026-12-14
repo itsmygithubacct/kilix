@@ -1050,7 +1050,7 @@ class Shell:
         meta = games.GAMES[game]
 
         def go():
-            self._tab(["python3", os.path.join(_here, "games.py"), game],
+            self._tab(["python3", os.path.join(_here, "games.py"), game, "--hold-on-error"],
                       meta["label"], None)
 
         ready = games.game_ready(game)

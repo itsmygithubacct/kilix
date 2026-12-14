@@ -3222,26 +3222,29 @@ case "${1:-}" in
         # their own install-and-boot logic.
         _games_play_id=""
         _games_play_setup=""
+        _games_play_hold=""
         while [ $# -gt 0 ]; do
           case "$1" in
             --setup-only) _games_play_setup="--setup-only"; shift ;;
+            --hold-on-error) _games_play_hold=1; shift ;;
             -h|--help|help)
-              echo "usage: $_self games play GAME [--setup-only]"
+              echo "usage: $_self games play GAME [--setup-only] [--hold-on-error]"
               echo "installs the pinned game if needed, then boots it"
+              echo "--hold-on-error waits for Enter after a terminal game fails in a dedicated tab"
               exit 0 ;;
             -*)
-              echo "usage: $_self games play GAME [--setup-only]" >&2
+              echo "usage: $_self games play GAME [--setup-only] [--hold-on-error]" >&2
               exit 2 ;;
             *)
               [ -z "$_games_play_id" ] || {
-                echo "usage: $_self games play GAME [--setup-only]" >&2
+                echo "usage: $_self games play GAME [--setup-only] [--hold-on-error]" >&2
                 exit 2
               }
               _games_play_id="$1"; shift ;;
           esac
         done
         [ -n "$_games_play_id" ] || {
-          echo "usage: $_self games play GAME [--setup-only]" >&2
+          echo "usage: $_self games play GAME [--setup-only] [--hold-on-error]" >&2
           echo "run '$_self games list' for the ids" >&2
           exit 2
         }
@@ -3267,10 +3270,12 @@ case "${1:-}" in
             exit 1
           }
           KILIX_KITTEN="$_games_kitten" exec python3 "$KILIX_HOME/config/remote.py" \
-            new-tab --title "$_games_play_id" -- "$KILIX_HOME/kilix" games play "$_games_play_id"
+            new-tab --title "$_games_play_id" -- "$KILIX_HOME/kilix" games play "$_games_play_id" --hold-on-error
         fi
         if [ -n "$_games_play_setup" ]; then
           set -- --setup-only "$_games_play_id"
+        elif [ -n "$_games_play_hold" ]; then
+          set -- --hold-on-error "$_games_play_id"
         else
           set -- "$_games_play_id"
         fi

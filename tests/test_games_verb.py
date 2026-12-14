@@ -11,9 +11,12 @@ the way the review box hit it.
 """
 import os
 from pathlib import Path
+import pty
+import select
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -102,10 +105,6 @@ class DesktopGamesPlayTests(unittest.TestCase):
         self.assertIn("desk.shell.open_app(a.app)", main)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PlayFromAnAgentShellTests(unittest.TestCase):
     """Outside a Kilix pane's own terminal (an agent's shell: no tty, or a pty with
     TERM=dumb), `play` sets the game up there and boots it in a new tab, instead of
@@ -140,3 +139,66 @@ class PlayFromAnAgentShellTests(unittest.TestCase):
     def test_without_a_kilix_socket_nothing_asks_for_a_tab(self):
         result = self._run()
         self.assertNotIn("cannot open a new tab", result.stdout + result.stderr)
+
+
+class GameTabTests(unittest.TestCase):
+    """Give the real backend a small stand-in for an installed game."""
+
+    def run_game(self, code, *, hold, expect_prompt):
+        with tempfile.TemporaryDirectory() as home:
+            exe = Path(home, "kilix-minesweeper")
+            exe.write_text(f"#!/bin/sh\necho game-message >&2\nexit {code}\n")
+            exe.chmod(0o700)
+            script = (
+                "import sys, games\n"
+                "path = sys.argv.pop(1)\n"
+                "games.ensure = lambda game: path\n"
+                "games.main()\n"
+            )
+            args = [sys.executable, "-c", script, str(exe), exe.name]
+            if hold:
+                args.append("--hold-on-error")
+            master, slave = pty.openpty()
+            self.addCleanup(os.close, master)
+            self.addCleanup(os.close, slave)
+            env = dict(HOME=home, PATH=os.defpath, KILIX_HOME=ROOT,
+                       PYTHONPATH=os.path.join(ROOT, "config"))
+            with subprocess.Popen(args, env=env, cwd=os.path.join(ROOT, "desktop"),
+                                  stdin=slave, stdout=slave, stderr=slave,
+                                  start_new_session=True) as game:
+                deadline = time.monotonic() + 15
+                output = b""
+                prompt = b"[Enter to close]"
+                replied = False
+                try:
+                    while time.monotonic() < deadline:
+                        if select.select([master], [], [], 0.05)[0]:
+                            output += os.read(master, 4096)
+                            if prompt in output and not replied:
+                                self.assertTrue(expect_prompt, output)
+                                self.assertIn(b"game-message", output)
+                                self.assertIn(f"status {code}".encode(), output)
+                                self.assertIsNone(game.poll())
+                                os.write(master, b"\n")
+                                replied = True
+                        elif game.poll() is not None:
+                            break
+                    self.assertEqual(game.poll(), code, output)
+                    self.assertIn(b"game-message", output)
+                    self.assertEqual(output.count(prompt), int(expect_prompt), output)
+                finally:
+                    if game.poll() is None:
+                        game.kill()
+
+    def test_failed_tab_waits_and_preserves_status(self):
+        self.run_game(23, hold=True, expect_prompt=True)
+
+    def test_normal_quit_closes_the_tab(self):
+        self.run_game(0, hold=True, expect_prompt=False)
+
+    def test_direct_invocation_returns_failure_without_prompt(self):
+        self.run_game(23, hold=False, expect_prompt=False)
+
+
+if __name__ == "__main__":
+    unittest.main()
