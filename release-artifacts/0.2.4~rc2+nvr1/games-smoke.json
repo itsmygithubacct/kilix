@@ -1,11 +1,11 @@
 {
  "schema": "kilix-games-smoke/1",
  "version": "0.2.4~rc2+nvr1",
- "kilix_commit": "2d4e3daf1f27c187f6df27c8d62fe73f3c07ec5c",
+ "kilix_commit": "49c5bf2d5f29e245cb375f53108dd251558473d8",
  "clean": true,
- "content_commit": "b2797fe6643a28ddfdc1c688f8b7a8fb5de10963",
- "catalog_sha256": "47d0369590f53b63e7e5bf660784f760e090c9ed94e46cf2c121cecbdc0fd214",
- "wsl_sources_sha256": "c70be1dade44703577ed6acad44b58976f07959fcaf28daaa83a6832fb8a9a76",
+ "content_commit": "6261f2fda820dbd06e71837810f27442ed192946",
+ "catalog_sha256": "0e4e5d236b3e11bc42dff082ee1ee4e5765311e1c3ad15eb0600cd9179e1985c",
+ "wsl_sources_sha256": "fe3c0c6b40b19bfdd15b6e91d3a2aee3d201803c90a1732307f372d757747a24",
  "options": {
   "seconds": 8.0,
   "reply_delay_ms": 1500,
@@ -13,7 +13,7 @@
   "setup": true,
   "start": true
  },
- "started_at": "2026-12-04T16:11:04Z",
+ "started_at": "2026-12-14T15:18:34Z",
  "launcher": {
   "via": "launcher",
   "games": {
@@ -234,7 +234,7 @@
     "ok": true,
     "exit": 0,
     "quit": "enter",
-    "pin": "7689b9200674bbaec264c7782e9e5e8aeec33b21"
+    "pin": "ca46b141a21411e881a6b630f61edb5404c4f949"
    },
    "legend-of-kilix": {
     "ok": true,
@@ -517,6 +517,6 @@
   },
   "passed": true
  },
- "finished_at": "2026-12-04T16:28:09Z",
+ "finished_at": "2026-12-14T15:36:30Z",
  "passed": true
 }
