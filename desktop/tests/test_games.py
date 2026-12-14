@@ -83,6 +83,14 @@ assert "lights" in icons.ICONS
 icons.get("lights", 16)
 icons.get("lights", 32)
 
+assert games.GAMES["kilix-minesweeper"]["icon"] == "tideglass"
+assert "tideglass" in icons.ICONS
+for size in (16, 32):
+    buoy = icons.get("tideglass", size)
+    assert buoy.size == (size, size) and buoy.getbbox()
+    for other in ("games", "mines"):
+        assert buoy.tobytes() != icons.get(other, size).tobytes()
+
 # Super Kilix is a pinned native game whose executable lives at the repo root.
 assert "super-kilix" in games.GAMES
 assert games.GAMES["super-kilix"]["label"] == "Super Kilix · The Driftway"

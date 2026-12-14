@@ -468,6 +468,27 @@ def _help(p):
     p.px(8, 12, K)                                 # the dot
 
 
+def _tideglass(p):
+    # A striped channel marker on the Tideglass Station survey chart.
+    p.rect(0, 1, 15, 14, fill=DB, outline=K)
+    p.rect(1, 2, 14, 9, fill=T)
+    for x in (3, 8, 13):
+        p.vline(x, 2, 8, C)
+    for y in (4, 8):
+        p.hline(1, y, 14, C)
+    p.vline(7, 2, 7, K)
+    p.rect(8, 2, 12, 5, fill=K)
+    p.rect(8, 2, 11, 4, fill=Y)
+    p.rect(5, 6, 9, 11, fill=R, outline=K)
+    p.hline(6, 8, 8, W)
+    p.rect(3, 10, 11, 12, fill=K)
+    p.hline(4, 11, 10, R)
+    p.hline(5, 11, 11, DR)
+    for x, y in ((1, 11), (4, 12), (8, 13), (12, 12)):
+        p.hline(x, y, x + 2, C)
+        p.px(x, y, W)
+
+
 def _mines(p):
     p.rect(1, 1, 14, 14, fill=S, outline=G)        # raised minefield cell
     p.hline(1, 14, 1, W)                            # top hilight
@@ -585,6 +606,7 @@ ICONS = {
     "question": _question, "info": _info, "warn": _warn, "error": _error,
     "back": _arrow_left, "forward": _arrow_right, "up": _arrow_up,
     "calc": _calc, "cards": _cards, "charmap": _charmap, "help": _help,
+    "tideglass": _tideglass,
     "mines": _mines, "paint": _paint, "wordpad": _wordpad,
     "recyclebin_empty": _recyclebin_empty, "recyclebin_full": _recyclebin_full,
     "find": _find, "taskmgr": _taskmgr, "soundcp": _soundcp,

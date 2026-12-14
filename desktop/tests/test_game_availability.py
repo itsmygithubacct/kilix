@@ -44,7 +44,12 @@ assert "Doom" not in labels
 assert "Solitaire TUI" in labels
 assert "DOSBox" in labels
 assert "Kilix Lights" in labels
-assert "Super Kilix" in labels
+# The public title includes a subtitle. Use the same full label for the
+# enabled and disabled checks so a short, absent title cannot pass the latter.
+super_label = games.GAMES["super-kilix"]["label"]
+assert super_label in labels
+assert labels == {meta["label"] for name, meta in games.GAMES.items()
+                  if name != "doom"}
 
 shared_settings.update({
     shared_settings.GAME_KEY_BY_ID["kilix-lights"]: False,
@@ -56,7 +61,7 @@ shared_settings.update({
     shared_settings.GAME_KEY_BY_ID["super-kilix"]: False,
 })
 d_without_super_kilix = H.make_desk()
-assert "Super Kilix" not in game_labels(d_without_super_kilix)
+assert game_labels(d_without_super_kilix) == labels - {"Kilix Lights", super_label}
 
 d.shell.open_app("mines")
 assert H.find_window(d, "Mines") is None, \
