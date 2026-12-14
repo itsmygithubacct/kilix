@@ -284,6 +284,11 @@ class SmokeVerdictTests(unittest.TestCase):
         self.assertEqual(smoke.start_keys_for("legend-of-kilix"), ("enter", "enter", "c"))
         self.assertEqual(smoke.start_keys_for("screemage-nukem-dingie-gerbils"), ("enter",) * 5)
 
+    def test_play_keys_reach_the_field_open_a_tile_and_launch_the_ball(self):
+        self.assertEqual(smoke.start_keys_for("kilix-fantasy"), ("right", "enter", "enter"))
+        self.assertEqual(smoke.start_keys_for("kilix-minesweeper"), ("enter",) * 2)
+        self.assertEqual(smoke.start_keys_for("kitty-brokeout"), ("enter",) * 2)
+
     def test_start_runs_from_main_and_a_freeze_fails_the_check(self):
         bindir = Path(self.temp.name) / "bin"
         bindir.mkdir()

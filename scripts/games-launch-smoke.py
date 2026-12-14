@@ -106,10 +106,10 @@ START_KEYS: dict[str, tuple[str, ...]] = {
     "solitaire": ("d",),                                # Deal from the stock
     "tictactoe-tui": ("enter", "enter"),                # Play, place the first mark
     "kilix-solitaire": ("enter",),                       # New Klondike
-    "kilix-minesweeper": ("enter",),                     # New survey
+    "kilix-minesweeper": ("enter", "enter"),             # New survey, open first tile
     "kilix-pinball": ("enter",),                         # Start game
     "kilix-pong": ("enter",),                            # Play
-    "kitty-brokeout": ("enter",),                        # Play
+    "kitty-brokeout": ("enter", "enter"),                # Play, launch the ball
     "joustix": ("enter",),                               # Launch
     "kilix-jpak": ("enter",),                            # New game
     "kilix-fishtank": ("enter",),                        # Reef Rush
@@ -119,7 +119,9 @@ START_KEYS: dict[str, tuple[str, ...]] = {
     "kilix-billiards": ("enter", "enter"),               # Play 8-ball, Start
     "kilix-hangman": ("enter", "enter"),                 # Classic, Start
     "kilix-land": ("enter", "enter"),                    # Start, first hero
-    "kilix-fantasy": ("enter", "enter"),                 # New Journey, Standard
+    # Right dismisses the timed intro and leaves the menu selection unchanged
+    # if the intro has already finished. Then start a Standard journey.
+    "kilix-fantasy": ("right", "enter", "enter"),
     "legend-of-kilix": ("enter", "enter", "c"),          # Journey, slot 1, close cinematic
     "pleb-tower": ("enter", "enter", "enter"),           # Deploy, Holdout, first map
     "bashed-earth": ("enter", "enter", "enter", "enter"),  # First battle, finish shopping
