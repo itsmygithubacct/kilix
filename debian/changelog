@@ -1,3 +1,10 @@
+kilix (0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb2+help2) UNRELEASED; urgency=medium
+
+  * Ship the revised package guide and select the matching Help catalog.
+  * Verify the new Content revision and packaged payload in the Qwen provider.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Mon, 14 Dec 2026 21:14:50 +0000
+
 kilix (0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb2) UNRELEASED; urgency=medium
 
   * Count the OMP server already running on the assigned GPU as free memory
