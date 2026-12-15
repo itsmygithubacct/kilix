@@ -391,7 +391,8 @@ class WizardTests(unittest.TestCase):
         self.assertEqual(list(Path(self.directory.name).iterdir()), [])
 
     def test_accept_only_checked_alternate_and_skip_answered(self):
-        with patch.object(wizard.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1)), \
+        with patch('wizard_converters.ENCODEC_HELPER', Path(self.directory.name) / 'absent'), \
+                patch.object(wizard.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1)), \
                 patch.object(wizard, 'run_command') as run:
             wizard.apply('vision', ['yolox_nano'], 'yes')
         run.assert_not_called()
@@ -401,7 +402,8 @@ class WizardTests(unittest.TestCase):
         self.assertEqual(len(wizard.pages(True, measure=False)), 3)
 
     def test_decline_never_invokes_installer(self):
-        with patch.object(wizard.subprocess, 'run') as run:
+        with patch('wizard_converters.ENCODEC_HELPER', Path(self.directory.name) / 'absent'), \
+                patch.object(wizard.subprocess, 'run') as run:
             wizard.apply('audio', [], 'no')
         run.assert_not_called()
         self.assertNotIn('audio', [p['id'] for p in wizard.pages(measure=False)])
