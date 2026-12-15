@@ -83,13 +83,17 @@ class PackagingTests(unittest.TestCase):
         self.assertIn(b'hash mismatch', result.stderr)
         self.assertFalse((self.root / 'args').exists())
 
-    def test_companion_and_native_jobs_initialize_the_command_sources(self):
+    def test_workflow_initializes_sources_before_building(self):
         workflow = (WINDOWS.parent / '.github/workflows/windows.yml').read_text()
-        for job in ('companion', 'windows'):
+        commands = ('kilix-content', 'kilix-transcript-clean', 'kilix-tmux')
+        for job, required in (('companion', commands + ('kitty-pty-broker',)),
+                              ('windows', commands), ('games', ('kilix-content',))):
             with self.subTest(job=job):
                 steps = workflow.split(f'\n  {job}:\n', 1)[1].split('\n\n  ', 1)[0]
                 checkout = next(line for line in steps.splitlines() if 'git submodule update' in line)
-                for name in ('kilix-content', 'kilix-transcript-clean', 'kilix-tmux'):
+                if job == 'games':
+                    self.assertLess(steps.index(checkout), steps.index('windows/wsl/provision.py'))
+                for name in required:
                     self.assertIn('third_party/' + name, checkout.split())
 
     def fixture(self):

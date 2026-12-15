@@ -410,11 +410,20 @@ No model files or personal acceptance receipts are included. CI first builds the
 Linux x86_64 `kitten` from the pinned engine with
 `sh windows/build-kitten.sh src "$(git rev-parse HEAD:src)" OUTPUT` and adds it
 with `provision.py --kitten OUTPUT`, which refuses a kitten built from another
-engine revision. For manual builds,
-use `python3 windows/wsl/provision.py --output companion.tar.gz`, then pass
-`-CompanionArchive PATH -CompanionSha256 HASH` to `package.ps1`. The catalog's
-optional `--with-apps` export includes additional pinned application sources.
-Setup never fetches a moving branch for application/game sources.
+engine revision.
+
+For manual builds, initialize Content with
+`git submodule update --init --recursive third_party/kilix-content`. Run
+`python3 windows/wsl/provision.py --output companion.tar.gz`, then pass
+`-CompanionArchive PATH -CompanionSha256 HASH` to `package.ps1`. The default
+bundle uses the public archive checksums for Needle, its dependencies, the
+games and the broker. All revisions are pinned in `wsl/source-revisions.json`.
+
+The optional `--with-apps` export also requests Playalong. Its pinned revision
+requires a verified source carrier. Set `KILIX_SOURCE_CARRIER_MANIFEST` and
+`KILIX_SOURCE_CARRIER_SHA256` to the manifest path and its trusted digest.
+A configured carrier must cover both Playalong and Needle for this export.
+Verification errors stop the build before any public fallback.
 
 On Ubuntu/Debian, `-InstallWslDependencies` explicitly installs signed distribution
 build packages and PulseAudio clients using sudo. Python >=3.12 is used when

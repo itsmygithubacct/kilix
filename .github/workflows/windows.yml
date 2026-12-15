@@ -4,9 +4,25 @@ on:
   push:
     branches: [main, work/windows-0.2.2]
     tags: ['windows-v*']
-    paths: ['windows/**', 'config/**', 'src', 'third_party/kilix-tmux', '.github/workflows/windows.yml']
+    paths:
+      - 'windows/**'
+      - 'config/**'
+      - 'src'
+      - 'third_party/kilix-content'
+      - 'third_party/kilix-transcript-clean'
+      - 'third_party/kilix-tmux'
+      - 'third_party/kitty-pty-broker'
+      - '.github/workflows/windows.yml'
   pull_request:
-    paths: ['windows/**', 'config/**', 'src', 'third_party/kilix-tmux', '.github/workflows/windows.yml']
+    paths:
+      - 'windows/**'
+      - 'config/**'
+      - 'src'
+      - 'third_party/kilix-content'
+      - 'third_party/kilix-transcript-clean'
+      - 'third_party/kilix-tmux'
+      - 'third_party/kitty-pty-broker'
+      - '.github/workflows/windows.yml'
   workflow_dispatch:
 
 permissions:
@@ -79,6 +95,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - run: git submodule update --init --recursive third_party/kilix-content
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: kilix-kitten-${{ github.sha }}
@@ -115,9 +132,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-          # Native packaging needs only the pinned engine, not Linux services.
+          # Fetch the engine and staged command sources explicitly below.
           submodules: false
-      - name: Fetch the pinned engine
+      - name: Fetch the pinned engine and command sources
         run: |
           git submodule update --init --recursive src third_party/kilix-content third_party/kilix-transcript-clean third_party/kilix-tmux
           if ($LASTEXITCODE -ne 0) { throw 'Engine checkout failed' }
@@ -131,6 +148,7 @@ jobs:
         run: |
           .\windows\tests\test-install.ps1
           .\windows\tests\test-update.ps1
+          .\windows\tests\test-setup-longpaths.ps1
       - name: Check native desktop request validation
         run: .\windows\tests\test-desktop-backend.ps1
       - name: Check native SSH pipe deadlines
