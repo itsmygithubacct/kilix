@@ -29,6 +29,10 @@ def repository(path):
     git(path, 'init', '-q')
     (path / 'LICENSE').write_text('fixture license\n')
     (path / LONG_NAME).write_text(path.name)
+    (path / '.gitattributes').write_bytes(b'*.py text\n*.cmd text eol=crlf\n*.bin -text\n')
+    (path / 'worker.py').write_bytes(b'print(1)\n')
+    (path / 'native.cmd').write_bytes(b'echo test\r\n')
+    (path / 'asset.bin').write_bytes(b'\0a\nb\r\n')
     git(path, 'add', '.')
     git(path, 'commit', '-qm', 'Fixture')
     return path
@@ -142,8 +146,20 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(digest, hashlib.sha256((output / name).read_bytes()).hexdigest())
         self.assertIn('  signing.json', (output / 'SHA256SUMS').read_text())
 
-    def test_companion_checkout_export_preserves_long_paths(self):
-        source = repository(self.root / 'needle')
+    def check_line_endings(self, archive, prefix):
+        self.assertEqual(archive.extractfile(prefix + '/worker.py').read(), b'print(1)\n')
+        self.assertEqual(archive.extractfile(prefix + '/native.cmd').read(), b'echo test\r\n')
+        self.assertEqual(archive.extractfile(prefix + '/asset.bin').read(), b'\0a\nb\r\n')
+
+    def test_windows_source_ignores_platform_default_eol(self):
+        host = self.fixture()
+        # Windows Git defaults to CRLF for text even with autocrlf disabled.
+        git(host / 'src', 'config', 'core.autocrlf', 'false')
+        git(host / 'src', 'config', 'core.eol', 'crlf')
+        with tarfile.open(exporter.export_sources(self.root / 'output', host)) as archive:
+            self.check_line_endings(archive, 'src')
+
+    def companion_checkout_export(self, source):
         bundle = self.root / 'bundle.py'
         shutil.copy2(WINDOWS / 'wsl/bundle.py', bundle)
         pins = {'needle': git(source, 'rev-parse', 'HEAD')}
@@ -153,6 +169,16 @@ class PackagingTests(unittest.TestCase):
                         '--needle', str(source), '--games', str(source), '--super-kilix', str(source),
                         '--kilix-land', str(source), '--plant-grower', str(source)],
                        check=True, stdout=subprocess.DEVNULL)
+        return output
+
+    def test_companion_checkout_export_ignores_autocrlf(self):
+        source = repository(self.root / 'needle')
+        git(source, 'config', 'core.autocrlf', 'true')
+        with tarfile.open(self.companion_checkout_export(source)) as archive:
+            self.check_line_endings(archive, 'needle')
+
+    def test_companion_checkout_export_preserves_long_paths(self):
+        output = self.companion_checkout_export(repository(self.root / 'needle'))
         with tarfile.open(output) as archive:
             self.assertNotIn(LONG_NAME, archive.getnames())
             self.assertEqual(archive.extractfile('needle/' + LONG_NAME).read(), b'needle')

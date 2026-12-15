@@ -460,7 +460,9 @@ The source archive includes the pinned engine, Content, transcript-clean and
 tmux controller sources and licenses. The portable package carries the controller
 under `wsl-bin/third_party/kilix-tmux` so the launcher can find it on systems
 without the Debian controller package. Export rejects dirty or mismatched
-checkouts. The release checksum file covers source revisions, companion hashes,
+checkouts. Both the Windows source export and the WSL checkout bundle use LF
+for Git text files unless the repository explicitly requests another line
+ending. The release checksum file covers source revisions, companion hashes,
 the toolchain list, channel metadata and signing status.
 
 Extract the entire archive before launching. `README.txt` contains profiles,

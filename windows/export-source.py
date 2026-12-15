@@ -54,8 +54,10 @@ def export_sources(output, host=None):
     destination = output / 'kilix-0.2.2-windows-source.tar.gz'
     with tarfile.open(destination, 'w:gz') as archive:
         for repo, prefix, revision in closure:
-            # Have Git prefix long filenames in PAX headers as well as short names.
-            data = git(repo, 'archive', '--prefix=' + prefix, revision)
+            # Keep text stable across platforms, respecting explicit eol attributes.
+            # Git must also prefix long filenames in PAX headers.
+            data = git(repo, '-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
+                       'archive', '--prefix=' + prefix, revision)
             with tarfile.open(fileobj=io.BytesIO(data)) as source:
                 for member in source:
                     if member.isdir() and member.name + '/' == prefix:

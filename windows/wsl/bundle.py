@@ -27,7 +27,10 @@ def write_bundle(args, output):
             # Include each game's assets and notices, and the exact dependency
             # revisions recorded below it. No working-tree build products.
             # Git must include the prefix in PAX headers for long filenames.
-            data = subprocess.check_output(['git', '-C', str(repo), 'archive', '--prefix=' + prefix + '/', revision])
+            # Keep Unix scripts usable when exporting from a CRLF checkout.
+            data = subprocess.check_output([
+                'git', '-C', str(repo), '-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
+                'archive', '--prefix=' + prefix + '/', revision])
             with tarfile.open(fileobj=io.BytesIO(data)) as source:
                 for member in source:
                     if member.isdir() and member.name == prefix:
