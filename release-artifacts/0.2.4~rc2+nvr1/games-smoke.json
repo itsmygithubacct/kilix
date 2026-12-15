@@ -1,11 +1,11 @@
 {
  "schema": "kilix-games-smoke/1",
  "version": "0.2.4~rc2+nvr1",
- "kilix_commit": "ce1e2e8b9cd665a5c818b33308852c31159c273e",
+ "kilix_commit": "9d88fe483df2a68da6e2f1e4e3e5028f23a104f0",
  "clean": true,
- "content_commit": "86839eb87995d0abc8b77a807145ef87b2820ef1",
- "catalog_sha256": "cf6662fad38f91613ea2228940b256531b0cd94f1c7626886c8081e6eafe7d58",
- "wsl_sources_sha256": "fe2b44b1a66b051fde88b15ccb77e009e1589a3c42ee67d0b2bd30b5c6fe2282",
+ "content_commit": "c59a34bc3be3568c0036e49e9628b272e255ce98",
+ "catalog_sha256": "9e46d81c7c63e0fa41f3bcccf8a71ae2ee850c09ef71b0132f9b33d895bd3b5b",
+ "wsl_sources_sha256": "e0c54ee0c3b4b0dcc715fe837f1d0328f7ef28d4ae3f2a30c505a3158f335697",
  "options": {
   "seconds": 8.0,
   "reply_delay_ms": 1500,
@@ -13,7 +13,7 @@
   "setup": true,
   "start": true
  },
- "started_at": "2026-12-14T23:32:27Z",
+ "started_at": "2026-12-15T17:26:25Z",
  "launcher": {
   "via": "launcher",
   "games": {
@@ -28,7 +28,7 @@
      "enter",
      "enter"
     ],
-    "pin": "e611410fb6b5107998c1c2dfeee9316e68bcc951"
+    "pin": "396d5fd52ab54cd5bb37b92c80540dac89859c2b"
    },
    "kilix-jpak": {
     "ok": true,
@@ -38,7 +38,7 @@
     "start": [
      "enter"
     ],
-    "pin": "e611410fb6b5107998c1c2dfeee9316e68bcc951"
+    "pin": "396d5fd52ab54cd5bb37b92c80540dac89859c2b"
    },
    "kilix-rancher": {
     "ok": true,
@@ -50,7 +50,7 @@
      "enter",
      "enter"
     ],
-    "pin": "e611410fb6b5107998c1c2dfeee9316e68bcc951"
+    "pin": "396d5fd52ab54cd5bb37b92c80540dac89859c2b"
    },
    "kilix-pong": {
     "ok": true,
@@ -60,7 +60,7 @@
     "start": [
      "enter"
     ],
-    "pin": "e611410fb6b5107998c1c2dfeee9316e68bcc951"
+    "pin": "396d5fd52ab54cd5bb37b92c80540dac89859c2b"
    },
    "solitaire": {
     "ok": true,
@@ -70,7 +70,7 @@
     "start": [
      "d"
     ],
-    "pin": "e611410fb6b5107998c1c2dfeee9316e68bcc951"
+    "pin": "396d5fd52ab54cd5bb37b92c80540dac89859c2b"
    },
    "tictactoe-tui": {
     "ok": true,
@@ -81,7 +81,7 @@
      "enter",
      "enter"
     ],
-    "pin": "e611410fb6b5107998c1c2dfeee9316e68bcc951"
+    "pin": "396d5fd52ab54cd5bb37b92c80540dac89859c2b"
    },
    "pleb-tower": {
     "ok": true,
@@ -93,7 +93,7 @@
      "enter",
      "enter"
     ],
-    "pin": "e44d00aedf6e07d2569217751a9e7c38ba8488c6"
+    "pin": "5abaf6ddcf628ee3758ddc29f3d578e177b22b4a"
    },
    "kilix-lights": {
     "ok": true,
@@ -104,7 +104,7 @@
      "enter",
      "enter"
     ],
-    "pin": "e611410fb6b5107998c1c2dfeee9316e68bcc951"
+    "pin": "396d5fd52ab54cd5bb37b92c80540dac89859c2b"
    },
    "super-kilix": {
     "ok": true,
@@ -114,7 +114,7 @@
     "start": [
      "enter"
     ],
-    "pin": "4683117c9591e238f0db0b7491e8ef24a2d16d80"
+    "pin": "1db4c933873ff5372f36fb25a10b3400e72d487b"
    },
    "joustix": {
     "ok": true,
@@ -124,7 +124,7 @@
     "start": [
      "enter"
     ],
-    "pin": "e611410fb6b5107998c1c2dfeee9316e68bcc951"
+    "pin": "396d5fd52ab54cd5bb37b92c80540dac89859c2b"
    },
    "chess-bash": {
     "ok": true,
@@ -137,7 +137,7 @@
      "up",
      "enter"
     ],
-    "pin": "e611410fb6b5107998c1c2dfeee9316e68bcc951"
+    "pin": "396d5fd52ab54cd5bb37b92c80540dac89859c2b"
    },
    "kilix-fishtank": {
     "ok": true,
@@ -147,7 +147,7 @@
     "start": [
      "enter"
     ],
-    "pin": "e611410fb6b5107998c1c2dfeee9316e68bcc951"
+    "pin": "396d5fd52ab54cd5bb37b92c80540dac89859c2b"
    },
    "terminal-lander": {
     "ok": true,
@@ -157,7 +157,7 @@
     "start": [
      "enter"
     ],
-    "pin": "e611410fb6b5107998c1c2dfeee9316e68bcc951"
+    "pin": "396d5fd52ab54cd5bb37b92c80540dac89859c2b"
    },
    "kitty-brokeout": {
     "ok": true,
@@ -168,7 +168,7 @@
      "enter",
      "enter"
     ],
-    "pin": "e611410fb6b5107998c1c2dfeee9316e68bcc951"
+    "pin": "396d5fd52ab54cd5bb37b92c80540dac89859c2b"
    },
    "kilix-land": {
     "ok": true,
@@ -179,7 +179,7 @@
      "enter",
      "enter"
     ],
-    "pin": "e5ea828adb1e377dff12d35f9e806515a6101685"
+    "pin": "63da97cb90d0ee7fbdb7c0bf2278a393cdbe9e90"
    },
    "kilix-minesweeper": {
     "ok": true,
@@ -190,7 +190,7 @@
      "enter",
      "enter"
     ],
-    "pin": "e611410fb6b5107998c1c2dfeee9316e68bcc951"
+    "pin": "396d5fd52ab54cd5bb37b92c80540dac89859c2b"
    },
    "kilix-solitaire": {
     "ok": true,
@@ -200,7 +200,7 @@
     "start": [
      "enter"
     ],
-    "pin": "e611410fb6b5107998c1c2dfeee9316e68bcc951"
+    "pin": "396d5fd52ab54cd5bb37b92c80540dac89859c2b"
    },
    "tictactoe-gfx": {
     "ok": true,
@@ -215,7 +215,7 @@
      "down",
      "enter"
     ],
-    "pin": "e611410fb6b5107998c1c2dfeee9316e68bcc951"
+    "pin": "396d5fd52ab54cd5bb37b92c80540dac89859c2b"
    },
    "kilix-billiards": {
     "ok": true,
@@ -226,7 +226,7 @@
      "enter",
      "enter"
     ],
-    "pin": "1ad8b5d1a558da286866cd48f18525de68357d45"
+    "pin": "92d587cebfc468d237c630bbc5e04d4cadef5e49"
    },
    "kilix-pinball": {
     "ok": true,
@@ -236,7 +236,7 @@
     "start": [
      "enter"
     ],
-    "pin": "ec6243ff9843cfb4ed829062ffd80fc62e40d434"
+    "pin": "67d122d06248bf0ba69ac2704243a6d5cab60989"
    },
    "kilix-hangman": {
     "ok": true,
@@ -247,7 +247,7 @@
      "enter",
      "enter"
     ],
-    "pin": "a065a0da8f2d809ef842d8e37db38f8b69f2f705"
+    "pin": "d5edf11d272bd19a40c48824e399029e36adddf9"
    },
    "screemage-nukem-dingie-gerbils": {
     "ok": true,
@@ -261,7 +261,7 @@
      "enter",
      "enter"
     ],
-    "pin": "b9e913ad1818e792bd3862494a351e1f67bed45d"
+    "pin": "8d40cd8c2320dc73c411e124d300c10e26145580"
    },
    "legend-of-kilix": {
     "ok": true,
@@ -273,7 +273,7 @@
      "enter",
      "c"
     ],
-    "pin": "e4dc05ee57ef4421d9531deef4513983d879c721"
+    "pin": "7cd32256c605f3acae46d500a734501ec1535300"
    },
    "pleb-plant-grower": {
     "ok": true,
@@ -286,7 +286,7 @@
      "enter",
      "enter"
     ],
-    "pin": "e62b970dac68ee92d84472552278200867bf6a93"
+    "pin": "a8e044f227d1de9f6e0c3592850ffbd5ac8bd494"
    },
    "kilix-fantasy": {
     "ok": true,
@@ -298,7 +298,7 @@
      "enter",
      "enter"
     ],
-    "pin": "9486b3ee8fb2b18de7fb0b88a975593a46ef1dc7"
+    "pin": "8f586d4b43de3e9fd84fce87cda5e19d2cba0168"
    },
    "pleb-bound": {
     "ok": true,
@@ -315,7 +315,7 @@
      "enter",
      "enter"
     ],
-    "pin": "c835d9bd2e88fbdca9729e698a1a5e7ff8a670ec"
+    "pin": "cac1337aaf42adf3f1635ed58ce50bddc3e4a53c"
    },
    "chumrunner": {
     "ok": true,
@@ -331,7 +331,7 @@
      "enter",
      "enter"
     ],
-    "pin": "4d91604db9aac52d82a5b08cdd181f646a0827a2"
+    "pin": "452aaa009a08a53811f61d1ea7f3ba7871305a6b"
    }
   },
   "passed": true
@@ -631,6 +631,6 @@
   },
   "passed": true
  },
- "finished_at": "2026-12-14T23:51:56Z",
+ "finished_at": "2026-12-15T17:49:56Z",
  "passed": true
 }
