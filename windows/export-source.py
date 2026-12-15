@@ -44,7 +44,8 @@ def source_closure(host):
     return result
 
 
-def export(output, host=None):
+def export_sources(output, host=None):
+    """Write the pinned source archive and its revision manifest."""
     host = host or Path(__file__).resolve().parents[1]
     closure = source_closure(host)
     revisions = {prefix.rstrip('/') or 'host': revision for _, prefix, revision in closure}
@@ -53,12 +54,20 @@ def export(output, host=None):
     destination = output / 'kilix-0.2.2-windows-source.tar.gz'
     with tarfile.open(destination, 'w:gz') as archive:
         for repo, prefix, revision in closure:
-            with tarfile.open(fileobj=io.BytesIO(git(repo, 'archive', revision))) as source:
+            # Have Git prefix long filenames in PAX headers as well as short names.
+            data = git(repo, 'archive', '--prefix=' + prefix, revision)
+            with tarfile.open(fileobj=io.BytesIO(data)) as source:
                 for member in source:
+                    if member.isdir() and member.name + '/' == prefix:
+                        continue  # The parent gitlink already supplied this directory.
                     content = source.extractfile(member) if member.isfile() else None
-                    member.name = prefix + member.name
                     archive.addfile(member, content)
     (output / 'source-revisions.json').write_text(json.dumps(revisions, indent=2) + '\n')
+    return destination
+
+
+def export(output, host=None):
+    destination = export_sources(output, host)
     archives = [destination, output / 'kilix-0.2.2-windows-x64-dev.zip']
     # Every shipped metadata/companion asset is covered, including signing status.
     archives += [output / name for name in ('source-revisions.json', 'toolchain-packages.txt',

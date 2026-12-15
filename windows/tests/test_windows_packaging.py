@@ -4,11 +4,14 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
 
+LONG_NAME = 'receipt-' + 'a' * 128 + '.json'  # Forces Git to use a PAX path header.
 WINDOWS = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('export_source', WINDOWS / 'export-source.py')
 exporter = importlib.util.module_from_spec(spec)
@@ -25,6 +28,7 @@ def repository(path):
     path.mkdir()
     git(path, 'init', '-q')
     (path / 'LICENSE').write_text('fixture license\n')
+    (path / LONG_NAME).write_text(path.name)
     git(path, 'add', '.')
     git(path, 'commit', '-qm', 'Fixture')
     return path
@@ -124,6 +128,9 @@ class PackagingTests(unittest.TestCase):
         exporter.export(output, host)
         with tarfile.open(output / 'kilix-0.2.2-windows-source.tar.gz') as archive:
             names = archive.getnames()
+            self.assertEqual(archive.extractfile('third_party/kilix-content/license/' + LONG_NAME).read(),
+                             b'dependency')
+            self.assertEqual(archive.extractfile(LONG_NAME).read(), b'host')
         for name in ['src/LICENSE', 'third_party/kilix-content/license/LICENSE',
                      'third_party/kilix-transcript-clean/LICENSE', 'third_party/kilix-tmux/LICENSE']:
             self.assertIn(name, names)
@@ -134,6 +141,21 @@ class PackagingTests(unittest.TestCase):
             digest, name = line.split('  ')
             self.assertEqual(digest, hashlib.sha256((output / name).read_bytes()).hexdigest())
         self.assertIn('  signing.json', (output / 'SHA256SUMS').read_text())
+
+    def test_companion_checkout_export_preserves_long_paths(self):
+        source = repository(self.root / 'needle')
+        bundle = self.root / 'bundle.py'
+        shutil.copy2(WINDOWS / 'wsl/bundle.py', bundle)
+        pins = {'needle': git(source, 'rev-parse', 'HEAD')}
+        (self.root / 'source-revisions.json').write_text(json.dumps(pins))
+        output = self.root / 'companion.tar.gz'
+        subprocess.run([sys.executable, str(bundle), '--output', str(output),
+                        '--needle', str(source), '--games', str(source), '--super-kilix', str(source),
+                        '--kilix-land', str(source), '--plant-grower', str(source)],
+                       check=True, stdout=subprocess.DEVNULL)
+        with tarfile.open(output) as archive:
+            self.assertNotIn(LONG_NAME, archive.getnames())
+            self.assertEqual(archive.extractfile('needle/' + LONG_NAME).read(), b'needle')
 
     def test_export_refuses_dirty_or_wrong_revision_dependencies(self):
         host = self.fixture()
