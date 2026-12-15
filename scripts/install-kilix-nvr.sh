@@ -118,7 +118,9 @@ build_checkout() {
   # so the closure is resolved before anything is compiled. A trusted
   # packaged tree is not a Git checkout and must already carry it.
   if git -C "$directory" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git -C "$directory" submodule update --init --recursive >&2 \
+    # Walk every dependency pinned by this tree. Limit each fetch to its
+    # own repository so a nested fetch also follows the selected tree.
+    git -C "$directory" -c fetch.recurseSubmodules=false submodule update --init --recursive >&2 \
       || die "could not prepare the pinned kilix-nvr module closure"
   fi
   log "building $directory"
@@ -135,7 +137,9 @@ checkout_ref() {
        && [ -n "$(git -C "$directory" status --porcelain --untracked-files=normal 2>/dev/null)" ]; then
     die "ref checkout refused because $directory has local modifications"
   fi
-  git -C "$directory" fetch --no-tags origin "$ref" >&2 \
+  # Git can otherwise fetch obsolete submodule commits from intermediate
+  # revisions during an upgrade. build_checkout resolves the selected pins.
+  git -C "$directory" fetch --no-tags --no-recurse-submodules origin "$ref" >&2 \
     || die "could not fetch KILIX_NVR_REF=$ref"
   target="$(git -C "$directory" rev-parse --verify 'FETCH_HEAD^{commit}' 2>/dev/null)" \
     || die "KILIX_NVR_REF did not resolve to a commit"

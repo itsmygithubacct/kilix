@@ -214,6 +214,56 @@ class ExistingCheckoutTests(unittest.TestCase):
                    {"Makefile": makefile}, "build/kilix-nvr",
                    "/build/\n", "kilix-nvr")
 
+    def test_nvr_update_needs_only_the_selected_submodule_commits(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td).resolve()
+            makefile = ("all:\n\tmkdir -p build\n"
+                        "\tcp stream/marker build/kilix-nvr\n"
+                        "\tchmod +x build/kilix-nvr\n")
+            origin, _, _ = self._origin(tmp, {"Makefile": makefile}, "/build/\n")
+            (tmp / "library").mkdir()
+            library, _, _ = self._origin(tmp / "library", {}, "")
+            git("-c", "protocol.file.allow=always", "submodule", "add",
+                "-q", str(library), "stream", cwd=origin)
+            git("commit", "-qm", "installed stream", cwd=origin)
+            old = git("rev-parse", "HEAD", cwd=origin)
+            checkout = self._checkout(tmp, origin, old, "kilix-nvr")
+            git("-c", "protocol.file.allow=always", "submodule", "update",
+                "--init", cwd=checkout)
+
+            # The intermediate pin is unavailable in the library. The
+            # installed revision and the intended replacement both exist.
+            git("update-index", "--cacheinfo", "160000", old, "stream", cwd=origin)
+            git("commit", "-qm", "obsolete pin", cwd=origin)
+            obsolete = git("rev-parse", "HEAD", cwd=origin)
+            (library / "marker").write_text("#!/bin/sh\n# selected\n")
+            git("commit", "-qam", "selected stream", cwd=library)
+            selected = git("rev-parse", "HEAD", cwd=library)
+            git("update-index", "--cacheinfo", "160000", selected, "stream", cwd=origin)
+            git("commit", "-qm", "current pin", cwd=origin)
+            current = git("rev-parse", "HEAD", cwd=origin)
+
+            def update(ref):
+                installer = stage_installer("install-kilix-nvr.sh", "KILIX_NVR",
+                                            ref, tmp / "install")
+                return self._run(installer, tmp, checkout, origin, "KILIX_NVR",
+                                 GIT_ALLOW_PROTOCOL="file")
+
+            result = update(current)
+            if not ATOMIC_EXCHANGE:
+                self.assert_refused_without_exchange(result, checkout, old)
+                return
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(git("rev-parse", "HEAD", cwd=checkout), current)
+            self.assertEqual(git("rev-parse", "HEAD", cwd=checkout / "stream"), selected)
+            binary = checkout / "build/kilix-nvr"
+            self.assertIn("# selected", binary.read_text())
+
+            # A missing commit at the target itself must still stop the update.
+            self.assertNotEqual(update(obsolete).returncode, 0)
+            self.assertEqual(git("rev-parse", "HEAD", cwd=checkout), current)
+            self.assertIn("# selected", binary.read_text())
+
     def test_camera_failed_update_preserves_installed_source_and_binary(self):
         for component, prefix, binary in (
             ("nvr", "KILIX_NVR", "kilix-nvr"),
