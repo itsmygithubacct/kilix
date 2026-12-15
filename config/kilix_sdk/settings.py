@@ -105,6 +105,7 @@ GAME_TOGGLE_IDS = (
     ("kilix-land", "Kilix Land"),
     ("pleb-plant-grower", "Plant Grower"),
     ("tictactoe-tui", "Tic-Tac-Toe"),
+    ("puzzllm", "PuzzLLM"),
 )
 
 

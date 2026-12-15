@@ -47,6 +47,33 @@ class DesktopGamesPlayTests(unittest.TestCase):
         self.assertIn("minesweeper=", result.stdout)
         self.assertIn("solitaire=", result.stdout)
 
+    def test_puzzllm_has_an_independent_game_setting_and_menu_entry(self):
+        def check_menu(enabled):
+            listing = _play(self.home, "list")
+            self.assertEqual(listing.returncode, 0, listing.stderr)
+            state = "on" if enabled else "off"
+            self.assertIn(f"puzzllm={state}\tPuzzLLM", listing.stdout.splitlines())
+            self.assertIn("chess-bash=on\tChess Bash", listing.stdout.splitlines())
+            paths = [os.path.join(ROOT, part) for part in ("desktop", "config")]
+            code = """
+import games
+menu = games.available_games()
+print(games.CONTENT_CATALOG.require("puzzllm").install_id)
+print("puzzllm" in menu, "chess-bash" in menu)
+"""
+            result = subprocess.run(
+                [sys.executable, "-c", code], capture_output=True, text=True,
+                timeout=60, env={"HOME": self.home, "PATH": "/usr/bin:/bin",
+                                 "KILIX_HOME": ROOT, "PYTHONPATH": os.pathsep.join(paths)})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines(), ["puzzllm", f"{enabled} True"])
+
+        check_menu(True)
+        for action in ("disable", "enable"):
+            saved = _play(self.home, action, "puzzllm")
+            self.assertEqual(saved.returncode, 0, saved.stderr)
+            check_menu(action == "enable")
+
     def test_setup_only_succeeds_with_nothing_to_install(self):
         for game in ("minesweeper",):
             result = _play(self.home, "play", game, "--setup-only")

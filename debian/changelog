@@ -1,3 +1,10 @@
+kilix (0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb2+help2+zell1+puzzllm1) UNRELEASED; urgency=medium
+
+  * Add a shared PuzzLLM setting for the CLI and desktop games menus.
+  * Select the matching Content revision and verify its packaged payload.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Tue, 15 Dec 2026 06:57:53 +0000
+
 kilix (0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb2+help2+zell1) UNRELEASED; urgency=medium
 
   * Use the matching packaged Kilix Secrets executables when building Zell.

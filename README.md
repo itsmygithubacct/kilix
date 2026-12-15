@@ -231,11 +231,14 @@ detaches, and the next Kilix reopens detached sessions under their old titles.
 The broker also logs the pane's output, which `kilix transcript clean` replays
 on a virtual screen with `kilix-transcript-clean`.
 
-**Content catalog.** The `kilix-content` submodule carries the pinned catalog
-`src/kilix_content/catalog/plebian.json`: each application, game, tool and
-model with its source revision, build, executable, launch mode and licences (37
-applications, 16 games, 2 tools and 43 models at the pinned `c8f0b0f5`). The
-built-in desktop applications (File Manager, System Center, Settings Center,
+**Content catalog.** The `kilix-content` submodule at `bb64c9d3` lists
+39 applications, 17 games, 2 tools and 48 model assets in
+`src/kilix_content/catalog/plebian.json`. PuzzLLM has its own checkout so
+it can use a different game SDK from Chess Bash and the other existing games.
+Use `kilix games disable puzzllm` or `kilix games enable puzzllm` to change
+its visibility in both desktop menus.
+
+The built-in desktop applications (File Manager, System Center, Settings Center,
 Software Center, Session Center, Notepad and more) are catalog entries served by
 one pinned `kilix-tui-utils` package. `kilix install` lists the catalog with the
 coding agents, runtimes, soundbanks and drivers, and installs through the same
