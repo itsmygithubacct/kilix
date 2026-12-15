@@ -101,6 +101,96 @@ class ZellLazyTests(unittest.TestCase):
         self.write_executable(launcher, "#!/bin/sh\nexit 0\n")
         return directory
 
+    def stage_secrets(self, *, packaged=True, version="0.1.0+packaging1",
+                      verify="clean", link=False):
+        """Model dpkg and make in a scratch tree with no real service files."""
+        root = self.base / "system"
+        tools = root / "bin"
+        tools.mkdir(parents=True)
+        checkout = self.base / "kilix-secrets"
+        (checkout / "debian").mkdir(parents=True)
+        (checkout / "debian/changelog").write_text(
+            "kilix-secrets (0.1.0+packaging1) UNRELEASED; urgency=medium\n"
+        )
+        if packaged:
+            (root / "PACKAGED").write_text("deb\n")
+        for name in ("kilix-secrets", "kilix-secretsd"):
+            exe = tools / name
+            exe.write_text(name + "\n")
+            exe.chmod(0o755)
+        if link:
+            (tools / "kilix-secretsd").unlink()
+            (tools / "kilix-secretsd").symlink_to("kilix-secrets")
+        for command, body in {
+            "dpkg-query": (
+                'test "$1" = -W || exit 1\n'
+                'case "$3" in\n'
+                '  kilix-secrets) echo "installed 0.1.0+packaging1" ;;\n'
+                '  libkilix-secrets0) echo "installed $LIB_VERSION" ;;\n'
+                '  *) exit 1 ;;\nesac'
+            ),
+            "dpkg": (
+                'test "$*" = "--verify kilix-secrets libkilix-secrets0" || exit 1\n'
+                'case "$VERIFY" in changed) echo "binary changed" ;; error) exit 1 ;; esac'
+            ),
+            "make": 'echo "$*" >"$HOME/compiled"',
+        }.items():
+            path = tools / command
+            path.write_text("#!/bin/sh\nset -eu\n" + body + "\n")
+            path.chmod(0o755)
+        return subprocess.run(
+            ["bash", "-c", 'source "$1"; prepare_secrets "$2" 2 "$3"; '
+             'echo "units=${#unit_args[@]}"; printf "%s\n" "${unit_args[@]}"',
+             "test", str(INSTALLER), str(checkout), str(root)],
+            env={**self.env, "KILIX_HOME": str(root), "LIB_VERSION": version,
+                 "VERIFY": verify, "PATH": f"{tools}{os.pathsep}{os.defpath}"},
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+
+    def test_packaged_secrets_uses_copies_and_leaves_the_service_to_dpkg(self):
+        result = self.stage_secrets()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines()[0], "units=0")
+        self.assertFalse((self.home / "compiled").exists())
+        for name in ("kilix-secrets", "kilix-secretsd"):
+            entry = self.base / "kilix-secrets/build" / name
+            self.assertEqual(entry.read_bytes(), (name + "\n").encode())
+            self.assertTrue(os.access(entry, os.X_OK))
+            self.assertFalse(entry.samefile(self.base / "system/bin" / name))
+
+    def test_source_secrets_still_builds_and_installs_the_user_units(self):
+        result = self.stage_secrets(packaged=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [
+            "units=2", "--user-unit-dir", str(self.home / ".config/systemd/user"),
+        ])
+        self.assertEqual((self.home / "compiled").read_text().strip(),
+                         f"-s -C {self.base / 'kilix-secrets'} -j2")
+
+    def test_mixed_secrets_versions_stop_before_publication(self):
+        result = self.stage_secrets(version="0.1.0+packaging2")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("libkilix-secrets0", result.stderr)
+        self.assertFalse((self.base / "kilix-secrets/build").exists())
+
+    def test_verification_findings_are_errors_even_when_dpkg_exits_zero(self):
+        result = self.stage_secrets(verify="changed")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("failed verification", result.stderr)
+        self.assertFalse((self.base / "kilix-secrets/build").exists())
+
+    def test_execution_failure_during_verification_stops_the_build(self):
+        result = self.stage_secrets(verify="error")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("failed verification", result.stderr)
+        self.assertFalse((self.base / "kilix-secrets/build").exists())
+
+    def test_a_symlink_cannot_stand_in_for_the_packaged_daemon(self):
+        result = self.stage_secrets(link=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unsafe packaged executable", result.stderr)
+        self.assertFalse((self.base / "kilix-secrets/build").exists())
+
     def test_print_path_is_empty_when_nothing_is_installed(self):
         result = self.run_installer("--print-path")
         self.assertEqual(result.returncode, 1, result.stderr)

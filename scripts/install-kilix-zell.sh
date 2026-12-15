@@ -152,11 +152,9 @@ search() {
     status=$?
     [ "$status" -eq 1 ] || return 2
   fi
-  for dir in "$KILIX_ZELL_PACKAGE_DIR"; do
-    classify "$dir" loose && { printf '%s\n' "$dir"; return 0; }
-    status=$?
-    [ "$status" -eq 1 ] || return 2
-  done
+  classify "$KILIX_ZELL_PACKAGE_DIR" loose && { printf '%s\n' "$KILIX_ZELL_PACKAGE_DIR"; return 0; }
+  status=$?
+  [ "$status" -eq 1 ] || return 2
   classify "$USER_RUNTIME" strict && { printf '%s\n' "$USER_RUNTIME"; return 0; }
   status=$?
   [ "$status" -eq 1 ] || return 2
@@ -285,6 +283,41 @@ link_modules() {
   done
 }
 
+# The standalone build owns the service. On a packaged desktop, reuse the
+# matching executables and keep the systemd units under package management.
+unit_args=(--user-unit-dir "$HOME/.config/systemd/user")
+
+prepare_secrets() {
+  local source=$1 jobs=$2 prefix=$3 name info version verification
+  if [ ! -f "$KILIX_HOME/PACKAGED" ] || [ "$(cat "$KILIX_HOME/PACKAGED")" != deb ]; then
+    log "building kilix-secrets"
+    make -s -C "$source" -j"$jobs"
+    return
+  fi
+
+  # Bind the package source version to the same checkout as its notices.
+  read -r name version _ < "$source/debian/changelog"
+  [ "$name" = kilix-secrets ] && [[ "$version" =~ ^\([0-9A-Za-z.+:~-]+\)$ ]] \
+    || die "cannot identify the pinned kilix-secrets version"
+  version=${version:1:-1}
+  for name in kilix-secrets libkilix-secrets0; do
+    info=$(dpkg-query -W -f='${db:Status-Status} ${source:Version}' "$name" 2>/dev/null) \
+      || die "package $name is missing. Repair the desktop packages before installing Zell."
+    [ "$info" = "installed $version" ] \
+      || die "Zell requires $name from kilix-secrets $version. Update the desktop packages together."
+  done
+  verification=$(dpkg --verify kilix-secrets libkilix-secrets0) && [ -z "$verification" ] \
+    || die "the installed Kilix Secrets files failed verification"
+  for name in kilix-secrets kilix-secretsd; do
+    [ -f "$prefix/bin/$name" ] && [ -x "$prefix/bin/$name" ] && [ ! -L "$prefix/bin/$name" ] \
+      || die "missing or unsafe packaged executable: $name"
+  done
+  log "using packaged Kilix Secrets $version"
+  install -d "$source/build"
+  install -m 755 "$prefix/bin/kilix-secrets" "$prefix/bin/kilix-secretsd" "$source/build/"
+  unit_args=()
+}
+
 build_tree() {
   local src=$KILIX_ZELL_CACHE/src jobs
   jobs=$(nproc 2>/dev/null || echo 1)
@@ -292,8 +325,7 @@ build_tree() {
   make -s -C "$src/neuronte-v2" -j"$jobs" all
   [ -f "$src/neuronte-v2/weights/neuronte-split-v9.nrt" ] || die "Neuronte split-v9 weights are missing"
   [ -f "$src/neuronte-v2/build/libneuronte.so" ] || die "Neuronte build produced no library"
-  log "building kilix-secrets"
-  make -s -C "$src/kilix-secrets" -j"$jobs"
+  prepare_secrets "$src/kilix-secrets" "$jobs" /usr
   log "building the embedded-pane module"
   make -s -C "$src/kilix-embed-pane" -j"$jobs" all
   link_modules
@@ -340,7 +372,7 @@ publish_built() {
     --neuroterm "$src/neuroterm" \
     --install "$USER_RUNTIME" \
     --bin-dir "$ZELL_BIN_DIR" \
-    --user-unit-dir "$HOME/.config/systemd/user" \
+    "${unit_args[@]}" \
     >&2 || die "could not publish the Zell runtime"
   classify "$USER_RUNTIME" strict || die "published runtime did not pass the search"
   [ -z "$aside" ] || rm -rf "$aside"
@@ -469,7 +501,7 @@ install_now() {
 }
 
 remove_user() {
-  local link target unit
+  local target unit
   if ! confirm_yes "Remove the user-installed Zell runtime? [y/N] "; then
     log "Zell was not removed."
     exit 0
@@ -500,6 +532,11 @@ remove_user() {
   fi
   log "removed the user-installed Zell runtime"
 }
+
+# Allow the build helpers to be exercised without running first use.
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
+  return 0
+fi
 
 action=${1:---ensure}
 [ $# -eq 0 ] || shift
