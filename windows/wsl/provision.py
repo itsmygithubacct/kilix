@@ -51,6 +51,9 @@ def provision(output, cache, with_apps=False, kitten=None):
             'Needle apps.py includes the host reviewed Plant Grower/Tic-tac-toe vocabulary delta.\n')
         archive = work / 'companion.tar.gz'
         def public_metadata(member):
+            # Verified carriers materialize Git checkouts, including submodules.
+            if '.git' in Path(member.name).parts:
+                return None
             member.uid = member.gid = member.mtime = 0
             member.uname = member.gname = ''
             member.pax_headers = {}
