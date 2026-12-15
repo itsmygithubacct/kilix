@@ -95,7 +95,8 @@ BOOK = [
               "then Programs, then Accessories."),
         ("b", "Calculator — a standard arithmetic calculator with memory."),
         ("b", "Paint — a bitmap editor for original pixel art."),
-        ("b", "Minesweeper — clear the field without hitting a mine."),
+        ("b", "Minesweeper — clear the field without hitting a mine. "
+              "Esc opens the Game menu and pauses the clock."),
         ("b", "Solitaire — the classic patience card game."),
         ("b", "Character Map — browse and copy special characters."),
         ("p", "Open any of them and press F1, or read this Help book, to "

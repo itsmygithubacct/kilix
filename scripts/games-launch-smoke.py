@@ -45,7 +45,8 @@ Neither opens a Kilix tab or window. ``--setup`` first runs
     no real save or setting is read or written, and with the audio players
     stubbed out. It sends the start keys, lets the game settle, then sends a
     few harmless keys and requires a new frame after each one: a game that
-    stops drawing once play begins fails. That run uses a window whose pixel
+    stops drawing once play begins fails. Graphical games must also stay open
+    on Ctrl+C and draw after Esc during play. The run uses a window whose pixel
     width is not a multiple of 32, a size that has hidden frame bugs before.
 
 Exit status: 0 when every selected game started (and, with
@@ -80,9 +81,10 @@ KILIX_HOME = Path(__file__).resolve().parents[1]
 ROWS, COLS = 50, 160
 SCREEN_GLYPHS, MENU_GLYPHS = 200, 40
 CELL_W, CELL_H = 10, 20
-# Tried in order until the game exits: q (a second q confirms where the
-# first one asks), y for "quit? y/n", Esc, then Ctrl+C.
-DEFAULT_QUIT_KEYS = ("q", "q", "y", "esc", "ctrl-c")
+# Try Q, a second Q to confirm, then Y for a yes/no prompt.
+# Esc belongs in specific menu paths. Only text games use Ctrl+C to exit.
+DEFAULT_QUIT_KEYS = ("q", "q", "y")
+TEXT_GAMES = {"solitaire", "tictactoe-tui"}
 # Games that quit only from a menu: the keys that reach and accept "Quit".
 # The defaults are still tried after these.
 # (The quit paths verified for the 0.2.4 launch fixes.)
@@ -556,7 +558,7 @@ def play_environment(env: dict[str, str], scratch: Path) -> dict[str, str]:
 
 def play(result: Result, argv: list[str], *, cwd: str | None, env: dict[str, str],
          seconds: float, start_keys: tuple[str, ...],
-         probe_keys: tuple[str, ...] = PROBE_KEYS) -> Result:
+         probe_keys: tuple[str, ...] = PROBE_KEYS, check_menu: bool = False) -> Result:
     """Start play from the title and check that the game keeps drawing.
 
     ``env`` should already be a throwaway profile (see ``play_environment``).
@@ -582,6 +584,15 @@ def play(result: Result, argv: list[str], *, cwd: str | None, env: dict[str, str
             status = _pump(terminal, master, 0.1, pid)
         return status
 
+    def interrupt_keeps_running(where: str) -> bool:
+        # An ignored chord need not trigger a redraw on a static screen.
+        terminal.reply(terminal.key("ctrl-c"))
+        status = _pump(terminal, master, 0.5, pid)
+        if status is None:
+            return True
+        result.play_note = f"exited ({status}) on ctrl-c {where}"
+        return False
+
     try:
         deadline = time.monotonic() + max(seconds, PLAY_TITLE_WAIT)
         status = None
@@ -592,6 +603,8 @@ def play(result: Result, argv: list[str], *, cwd: str | None, env: dict[str, str
         if status is not None or not terminal.drew:
             result.play_note = (f"exited ({status}) before its title" if status is not None
                                 else "drew no title")
+            return result
+        if check_menu and not interrupt_keeps_running("at the title"):
             return result
         for key in start_keys:
             terminal.reply(terminal.key(key))
@@ -605,6 +618,10 @@ def play(result: Result, argv: list[str], *, cwd: str | None, env: dict[str, str
         if status is not None:
             result.play_note = f"exited ({status}) as play began"
             return result
+        if check_menu:
+            if not interrupt_keeps_running("in play"):
+                return result
+            probe_keys += ("esc",)
         for key in probe_keys:
             mark = terminal.frames
             terminal.reply(terminal.key(key))
@@ -616,6 +633,8 @@ def play(result: Result, argv: list[str], *, cwd: str | None, env: dict[str, str
                 result.play_note = (f"the picture froze in play: nothing drawn after {key!r} "
                                     f"(start keys {', '.join(start_keys)})")
                 return result
+        if check_menu and not interrupt_keeps_running("after esc"):
+            return result
         result.played = True
         return result
     finally:
@@ -664,9 +683,16 @@ def start_keys_for(game: str, aliases: tuple[str, ...] = ()) -> tuple[str, ...]:
     return ()
 
 
+def check_menu_for(game: str, aliases: tuple[str, ...] = ()) -> bool:
+    """Check graphical controls only for known catalog games, including WSL aliases."""
+    return any(name in START_KEYS and name not in TEXT_GAMES for name in (game, *aliases))
+
+
 def quit_keys_for(game: str, aliases: tuple[str, ...] = ()) -> tuple[str, ...]:
     """A game's own quit path (looked up by id, then by any alias), then the defaults."""
     for name in (game, *aliases):
+        if name in TEXT_GAMES:
+            return DEFAULT_QUIT_KEYS + ("esc", "ctrl-c")
         if name in QUIT_KEYS:
             return QUIT_KEYS[name] + DEFAULT_QUIT_KEYS
     return DEFAULT_QUIT_KEYS
@@ -776,7 +802,8 @@ def main(argv: list[str] | None = None) -> int:
                 with tempfile.TemporaryDirectory(prefix="games-play-") as scratch:
                     play(result, play_command, cwd=play_cwd,
                          env=play_environment(env, Path(scratch)),
-                         seconds=args.seconds, start_keys=start)
+                         seconds=args.seconds, start_keys=start,
+                         check_menu=check_menu_for(game, aliases.get(game, ())))
         results.append(result)
         verdict = "STARTED" if result.started else "FAILED"
         quit_text = (f"quit with {result.quit_key!r} -> {result.exit_status}" if result.quit_key

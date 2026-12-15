@@ -29,6 +29,9 @@ SEG = {"0": "abcdef", "1": "bc", "2": "abdeg", "3": "abcdg", "4": "bcfg",
 
 
 class Mines(wm.Window):
+    # A key held through Resume must not activate the board reset button.
+    single_press_keys = ("Escape", "Enter", " ")
+
     def __init__(self, desk, arg=None):
         self.rows, self.cols, self.n_mines = DIFFS["Beginner"]
         self.diff = "Beginner"
@@ -37,7 +40,8 @@ class Mines(wm.Window):
                          self._ch + 2 * T.BORDER + T.TITLE_H, icon="mines",
                          resizable=False)
         self.menubar = self.add(W.MenuBar(self._cw, [
-            ("Game", self._game_menu), ("Help", self._help_menu)]))
+            ("Game", self._game_menu), ("Help", self._help_menu)],
+            on_toggle=self._menu_changed))
         self.face = self.add(_Face(self.face_x, self.face_y, self))
         self.field = self.add(_Field(self.fx0, self.fy0,
                                      self.fw + 2 * FR, self.fh + 2 * FR, self))
@@ -83,6 +87,7 @@ class Mines(wm.Window):
         self.counts = [[0] * self.cols for _ in range(self.rows)]
         self.shown = [[False] * self.cols for _ in range(self.rows)]
         self.mark = [[0] * self.cols for _ in range(self.rows)]   # 0/1flag/2?
+        self.paused_at = None
         self.placed = False
         self.dead = self.won = False
         self.exploded = None
@@ -178,7 +183,7 @@ class Mines(wm.Window):
 
     # ── loop / draw ───────────────────────────────────────────────────────────
     def _tick(self, now):
-        if not self.running:
+        if not self.running or self.paused_at is not None:
             return
         e = min(int(now - self.start_t), 999)
         if e != self.elapsed:
@@ -186,6 +191,8 @@ class Mines(wm.Window):
             self.invalidate()
 
     def _teardown(self):
+        if self.desk.menus.bar is self.menubar:
+            self.desk.menus.close_all()
         if self._tick in self.desk.tick_hooks:
             self.desk.tick_hooks.remove(self._tick)
 
@@ -195,9 +202,31 @@ class Mines(wm.Window):
         _leds(d, self.led_r, self.led_y, self.elapsed)
 
     # ── menus ─────────────────────────────────────────────────────────────────
+    def on_key(self, ev):
+        if ev.key == "Escape":
+            self.menubar.open_first()
+            return True
+        if ev.ctrl and ev.key.lower() == "c":
+            return True
+        return super().on_key(ev)
+
+    def _menu_changed(self, opened):
+        if opened:
+            self.field.reset_press()
+            self.face.down = False
+            if self.running:
+                now = time.time()
+                self._tick(now)
+                self.paused_at = now
+        elif self.paused_at is not None:
+            self.start_t += time.time() - self.paused_at
+            self.paused_at = None
+
     def _game_menu(self):
         MI, sep = W.MenuItem, W.sep
-        out = [MI("New", action=self.new_game), sep()]
+        back = "Resume" if self.running else "Back to board"
+        out = [MI(back, action=self.desk.menus.close_all),
+               MI("New", action=self.new_game), sep()]
         for name in ("Beginner", "Intermediate", "Expert"):
             out.append(MI(name, checked=self.diff == name,
                           action=lambda n=name: self._set_diff(n)))
@@ -212,7 +241,8 @@ class Mines(wm.Window):
                 "kilix 95 Minesweeper\n"
                 "Left-click clears a square, right-click flags a mine.\n"
                 "Middle-click a number to clear around it.\n"
-                "Clear every safe square to win.",
+                "Clear every safe square to win.\n"
+                "Esc opens the Game menu and pauses the clock.",
                 icon="mines"))]
 
     def _set_diff(self, name):

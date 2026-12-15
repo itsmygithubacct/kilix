@@ -102,8 +102,9 @@ size and answers graphics, device-attribute, keyboard-flag, size and
 cursor queries. The check never opens a Kilix tab: it removes
 `KITTY_LISTEN_ON`, so the launcher boots each game in place. A game passes
 when it is still running after `--seconds` (default 6) and has drawn. The
-check then sends quit keys (`q`, `q`, `y`, Esc, Ctrl+C, or a game's own
-menu path) and reports the key and exit status; `--require-clean-quit`
+check then tries the game's own quit path followed by `q`, `q` and `y`.
+Only text games also use Esc and Ctrl+C as fallback exit keys. The check
+reports the key and exit status. `--require-clean-quit`
 also fails games that do not exit with status 0 on a key or that leave the
 alternate screen or keyboard flags set. It uses the current profile; set
 `GPU_TERMINAL_HOME` and the XDG directories to check a fresh one.
@@ -121,7 +122,9 @@ catch hangs after the title screen. `START_KEYS` lists the route into play
 for each game. The test uses a temporary home directory and XDG directories
 and stubs the audio players. It sends the start sequence and then presses
 Right, Left and Right. Each key must produce a fresh image or visible text.
-A game that exits during this sequence fails the check. The 1210 × 820
+Graphical games also have to stay open on Ctrl+C at the title, during
+play and after Esc. Esc must produce a new frame during play. Inspect the
+frame to verify that the menu opened. The 1210 × 820
 window also exercises the uneven tile width that froze Kilix Solitaire.
 
 Use `--start-keys enter,enter GAME` to try a sequence. When adding a game,

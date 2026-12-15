@@ -1,4 +1,6 @@
 """Minesweeper: flood reveal count, flag cycle, lose/reset, first-click safety."""
+from unittest.mock import patch
+
 import harness as H
 from apps import mines
 
@@ -137,9 +139,91 @@ H.press(d, *_cell_xy(w, 3, 3), btn=1)
 assert w.field.push == (3, 3) and w.field.chord_cells is None
 H.release(d, *_cell_xy(w, 3, 3), btn=1)
 
+# Escape opens the same Game menu as a click. Stop the clock while
+# browsing, preserve fractional seconds and prevent a held key toggling it.
+def _key(code, modifiers="1:1"):
+    term = object.__new__(H.desk_main.DeskTerm)
+    ev = d._norm_key(term._parse_csi(f"{code};{modifiers}", "u"))
+    if ev is not None:
+        d.dispatch_key(ev)
+
+
+w.new_game()
+w.mines = {(0, 0)}
+w.placed = True
+w._compute_counts()
+with patch.object(mines.time, "time", return_value=100.0) as clock:
+    H.click(d, *_cell_xy(w, 1, 1))
+    assert w.revealed == 1 and w.running
+    for code in ("99", "67", "1089::99"):
+        for mods in ("5:1", "5:2", "5:3"):
+            _key(code, mods)
+    assert d.wm.active is w and not d.menus.active
+    clock.return_value = 102.75
+    H.press(d, *_cell_xy(w, 4, 4))
+    assert w.field.push is not None
+    _key(27)
+    assert d.menus.bar is w.menubar and w.menubar.menu_open == 0
+    H.release(d, *_cell_xy(w, 4, 4))
+    assert w.field.push is None and w.revealed == 1
+    for mods in ("1:2", "1:2", "1:3"):
+        _key(27, mods)
+    _key(99, "5:1")
+    m = d.menus.stack[-1]
+    assert m.hot == 0 and m.items[0].label == "Resume"
+    clock.return_value = 140.75
+    w._tick(clock.return_value)
+    assert w.elapsed == 2
+    H.key(d, "Enter")
+    assert not d.menus.active and w.revealed == 1
+    # Esc may interrupt a click on the reset button. Releasing it
+    # or holding Enter to resume must not start a new board.
+    gx, gy = w.client_origin()
+    button = gx + w.face.x + 5, gy + w.face.y + 5
+    H.press(d, *button)
+    assert w.face.down
+    _key(27)
+    H.release(d, *button)
+    assert not w.face.down
+    _key(13)
+    _key(13, "1:2")
+    assert w.revealed == 1 and not d.menus.active
+    clock.return_value = 141.0
+    w._tick(clock.return_value)
+    assert w.elapsed == 3
+    _key(27)
+    _key(27)
+    _key(27, "1:2")
+    assert not d.menus.active and w.running
+    gx, gy = w.client_origin()
+    H.click(d, gx + 10, gy + 8)
+    assert d.menus.bar is w.menubar and w.menubar.menu_open == 0
+    clock.return_value += 5
+    w._tick(clock.return_value)
+    assert w.elapsed == 3
+    H.key(d, "Escape")
+    clock.return_value += 1
+    w._tick(clock.return_value)
+    assert w.elapsed == 4 and not d.menus.active
+    _key(27)
+    H.key(d, "ArrowDown")
+    H.key(d, "Enter")
+    assert not w.running and not w.revealed and w.elapsed == 0
+
 # ── the timer tick hook is registered and unhooks on close
 assert w._tick in d.tick_hooks
-w.close()
+H.key(d, "Escape")
+H.key(d, "End")
+H.key(d, "Enter")
+assert w not in d.wm.windows and not d.menus.active
 assert w._tick not in d.tick_hooks
+
+# Closing the window externally must dismiss its own menu and timer.
+w = mines.Mines(d)
+d.wm.add(w)
+H.key(d, "Escape")
+assert d.menus.bar is w.menubar
+w.close()
+assert w._tick not in d.tick_hooks and not d.menus.active
 
 print("ok")

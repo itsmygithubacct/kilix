@@ -193,15 +193,26 @@ right-click menu everywhere. Built in:
   persistent-pane manager with status, read-only previews, archived journals,
   attachment and confirmed identity-bound termination. Tools retains the
   **PTY Sessions (Terminal)** manager in an unbrokered tab.
-- **Games** — Start ▸ Programs ▸ Games. Each entry plays immediately if
-  `~/.local/gpu_terminal/kilix-95/config/games.conf` already points at a working install, otherwise
-  one consented click sets it up (paths saved to that file) and launches it in
-  a tab: **Doom** downloads the official shareware episode plus a
-  dosbox-staging build if no dosbox is installed (fullscreen, fire on Space,
-  sound on); **Bashed Earth** clones + builds
-  [itsmygithubacct/bashed-earth](https://github.com/itsmygithubacct/bashed-earth).
-  Native catalog games include **Pleb Tower**, **Kilix Lights**, and **Super Kilix**, which are
-  cloned recursively, built, and launched directly in their Kilix tabs.
+- **Games** — Start ▸ Programs ▸ Games. Pick a game to launch it. Kilix
+  asks before setting up a missing game and saves installation paths in
+  `~/.local/gpu_terminal/kilix/config/desktop-games.conf` by default.
+  **Doom** uses the official shareware episode and installs DOSBox Staging
+  if needed. It runs full screen with sound on and Space bound to fire.
+  Native games such as [Bashed Earth](https://github.com/itsmygithubacct/kilix-games/tree/main/bashed-earth),
+  **Pleb Tower**, **Kilix Lights** and **Super Kilix** build from the
+  catalog's pinned sources.
+
+  In graphical Kilix games, press **Esc** during play to open the menu.
+  Esc may clear a selection or close a panel first. **Ctrl+C** leaves
+  the game open. Use the game's Quit or Exit command to leave. These
+  controls work in a tab and in a separate game window. Text-only
+  Solitaire and Tic-Tac-Toe keep their terminal shortcuts.
+
+  In the built-in **Minesweeper** window, Esc opens the **Game** menu and
+  pauses the clock. Press Esc again or choose **Resume** to continue.
+  Select **Exit** to close just the game window. The separate **Kilix
+  Minesweeper** entry opens the graphical survey game.
+
   Play Pleb Tower from this menu, the TUI's Programs ▸ Games list, or
   `kilix games play pleb-tower`. Its two campaigns span Maple Loop and Rail Yard.
   The Games tab, `kilix settings`, and `kilix games enable|disable NAME...`

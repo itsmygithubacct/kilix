@@ -471,6 +471,10 @@ class Desk:
         if evt == 3:
             return None               # drop key releases (no double-typing)
         mods = max(0, raw.get("mods", 1) - 1)
+        # A press can change which control receives the following repeats.
+        if (evt == 2 and not (mods & 6)
+                and key in getattr(self.wm.active, "single_press_keys", ())):
+            return None
         text = raw.get("text", "")
         if len(key) == 1 and 57344 <= ord(key) <= 63743:
             kp = _KEYPAD.get(ord(key))
@@ -675,7 +679,9 @@ class Desk:
         """First launch: open the Help book so a new user (e.g. a fresh
         Plebian-OS boot into the kilix 95 desktop) gets oriented. A marker in
         the persisted desktop state makes it pop exactly once."""
-        if self.shell.state.get("help_shown"):
+        # A direct --app launch already has a foreground window. Leave the
+        # help marker unset so the next ordinary start can show the book.
+        if self.wm.active is not None or self.shell.state.get("help_shown"):
             return
         self.shell.state["help_shown"] = True
         self.shell._save_state()

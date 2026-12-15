@@ -61,12 +61,15 @@ GAME = textwrap.dedent(r'''
     if mode == "ignore-keys":
         while True:
             select.select([], [], [], 1)
-    if mode in ("plays", "freezes"):
+    if mode in ("plays", "freezes", "quit-ctrl", "quit-esc"):
         # Enter starts play; every key draws, except in play in "freezes".
         in_play = False
         while True:
             select.select([fd], [], [])
             chunk = os.read(fd, 64)
+            if ((mode == "quit-ctrl" and b"\x1b[99;5u" in chunk) or
+                    (mode == "quit-esc" and b"\x1b[27u" in chunk)):
+                sys.exit(0)
             if b"\x1b[113u" in chunk:
                 out.write(b"\x1b[<u\x1b[?1049l"); out.flush()
                 sys.exit(0)
@@ -227,13 +230,33 @@ class SmokeVerdictTests(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(smoke.main(["--binary-dir", str(bindir), "missing"]), 1)
 
-    def play_game(self, mode, start_keys=("enter",)):
+    def play_game(self, mode, start_keys=("enter",), check_menu=False):
         result = smoke.Result(game="fixture", via="binary")
         scratch = Path(self.temp.name) / f"play-{mode}"
         env = smoke.play_environment(self.env, scratch)
         smoke.play(result, [sys.executable, str(self.game), mode], cwd=self.temp.name,
-                   env=env, seconds=4, start_keys=start_keys)
+                   env=env, seconds=4, start_keys=start_keys, check_menu=check_menu)
         return result, scratch
+
+    def test_graphical_play_stays_open_on_ctrl_c_and_escape(self):
+        for mode, key in (("quit-ctrl", "ctrl-c"), ("quit-esc", "esc")):
+            with self.subTest(mode=mode):
+                result, _ = self.play_game(mode, check_menu=True)
+                self.assertFalse(result.played)
+                self.assertIn(key, result.play_note)
+        result, _ = self.play_game("plays", check_menu=True)
+        self.assertTrue(result.played, result)
+
+    def test_interrupt_is_only_a_quit_fallback_for_text_games(self):
+        self.assertNotIn("ctrl-c", smoke.DEFAULT_QUIT_KEYS)
+        for game in smoke.START_KEYS:
+            graphical = game not in ("solitaire", "tictactoe-tui")
+            self.assertEqual(smoke.check_menu_for(game), graphical, game)
+            self.assertEqual("ctrl-c" in smoke.quit_keys_for(game), not graphical, game)
+        self.assertFalse(smoke.check_menu_for("solitaire-tui", ("solitaire",)))
+        self.assertTrue(smoke.check_menu_for("kilix-solitaire"))
+        self.assertTrue(smoke.check_menu_for("kilix-lander", ("terminal-lander",)))
+        self.assertFalse(smoke.check_menu_for("unknown"))
 
     def test_play_starts_the_game_in_a_throwaway_profile(self):
         result, scratch = self.play_game("plays")

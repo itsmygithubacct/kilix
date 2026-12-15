@@ -1498,10 +1498,28 @@ class MenuHost:
 class MenuBar(Widget):
     """In-window menu bar. items: [(label, lambda -> [MenuItem])]."""
 
-    def __init__(self, window_w, items):
+    def __init__(self, window_w, items, on_toggle=None):
         super().__init__(0, 0, window_w, T.MENU_H)
         self.items = items
-        self.menu_open = -1
+        self.on_toggle = on_toggle
+        self._menu_open = -1
+
+    @property
+    def menu_open(self):
+        return self._menu_open
+
+    @menu_open.setter
+    def menu_open(self, index):
+        changed = (index < 0) != (self._menu_open < 0)
+        self._menu_open = index
+        if changed and self.on_toggle:
+            self.on_toggle(index >= 0)
+
+    def open_first(self):
+        """Keyboard entry, with the first available command selected."""
+        for i, _, x, _ in self._spans():
+            self._open(i, x).move_hot(1, start=-1)
+            break
 
     def _spans(self):
         x = self.x + 2
@@ -1525,9 +1543,10 @@ class MenuBar(Widget):
         host = self.desk.menus
         host.close_all()              # close_all resets menu_open; set it after
         self.menu_open = i
-        host.open(self.items[i][1](), gx + label_x,
-                  gy + self.y + self.h, bar=self)
+        menu = host.open(self.items[i][1](), gx + label_x,
+                         gy + self.y + self.h, bar=self)
         self.invalidate()
+        return menu
 
     def on_mouse(self, ev):
         if ev.press and ev.btn == 1:
