@@ -182,6 +182,7 @@ class SetupTests(unittest.TestCase):
             with tarfile.open(output) as bundle:
                 names = bundle.getnames()
                 self.assertEqual('kitten/kitten' in names, expected)
+                self.assertIn(b'Public pinned companion source.', bundle.extractfile('README-bundle.txt').read())
                 if expected:
                     self.assertEqual(bundle.extractfile('kitten/kitten').read(), b'binary')
                     self.assertEqual(bundle.getmember('kitten/kitten').mode & 0o777, 0o755)
@@ -206,6 +207,9 @@ class SetupTests(unittest.TestCase):
             provision.provision(output, self.home / 'cache', with_apps=True)
         with tarfile.open(output) as bundle:
             names = bundle.getnames()
+            notice = bundle.extractfile('README-bundle.txt').read()
+            self.assertIn(b'optional applications', notice)
+            self.assertNotIn(b'Public', notice)
             self.assertIn('apps/kilix-playalong/.gitmodules', names)
             self.assertIn('apps/kilix-playalong/third_party/example/LICENSE', names)
             self.assertFalse(any('.git' in Path(name).parts for name in names))

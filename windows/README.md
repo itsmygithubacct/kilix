@@ -423,7 +423,9 @@ The optional `--with-apps` export also requests Playalong. Its pinned revision
 requires a verified source carrier. Set `KILIX_SOURCE_CARRIER_MANIFEST` and
 `KILIX_SOURCE_CARRIER_SHA256` to the manifest path and its trusted digest.
 A configured carrier must cover both Playalong and Needle for this export.
-Verification errors stop the build before any public fallback.
+Verification errors stop the build before any public fallback. The exporter
+excludes Git history and checkout metadata while retaining the source files
+and licenses.
 
 On Ubuntu/Debian, `-InstallWslDependencies` explicitly installs signed distribution
 build packages and PulseAudio clients using sudo. Python >=3.12 is used when
