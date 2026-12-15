@@ -39,7 +39,7 @@ For a source checkout, preserve LF line endings for the MSYS2 and WSL scripts:
 ```sh
 git clone --config core.autocrlf=false --branch main https://github.com/itsmygithubacct/kilix.git
 cd kilix
-git -c core.autocrlf=false submodule update --init --recursive src third_party/kilix-content third_party/kilix-transcript-clean
+git -c core.autocrlf=false submodule update --init --recursive src third_party/kilix-content third_party/kilix-transcript-clean third_party/kilix-tmux
 git -C src config core.autocrlf false
 ```
 
@@ -445,10 +445,12 @@ a hidden ttk widget with a clean system PATH. WSL GUI availability depends on
 the selected Linux interpreter; installing system `python3-tk` alone does not
 guarantee Tk in uv-managed Python. The terminal chooser remains available.
 
-The source archive includes the pinned engine and the recursive Content and
-transcript-clean source/license closure used by command staging. Export refuses
-dirty or mismatched checkouts. Source revisions, companion hashes, toolchain list,
-channel metadata and signing status are all covered by the release checksum file.
+The source archive includes the pinned engine, Content, transcript-clean and
+tmux controller sources and licenses. The portable package carries the controller
+under `wsl-bin/third_party/kilix-tmux` so the launcher can find it on systems
+without the Debian controller package. Export rejects dirty or mismatched
+checkouts. The release checksum file covers source revisions, companion hashes,
+the toolchain list, channel metadata and signing status.
 
 Extract the entire archive before launching. `README.txt` contains profiles,
 shortcuts, and user configuration details. Launch `Kilix.exe --wsl Ubuntu` for a

@@ -17,7 +17,8 @@ def source_closure(host):
     """Export the exact source closure of native code and the shared command adapters."""
     selected = ['src']
     if (host / 'windows/stage-commands.py').exists():
-        selected += ['third_party/kilix-content', 'third_party/kilix-transcript-clean']
+        selected += ['third_party/kilix-content', 'third_party/kilix-transcript-clean',
+                     'third_party/kilix-tmux']
     result = [(host, '', git(host, 'rev-parse', 'HEAD').decode().strip())]
 
     def add(path, prefix, expected):

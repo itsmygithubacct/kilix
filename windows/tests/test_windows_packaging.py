@@ -83,6 +83,15 @@ class PackagingTests(unittest.TestCase):
         self.assertIn(b'hash mismatch', result.stderr)
         self.assertFalse((self.root / 'args').exists())
 
+    def test_companion_and_native_jobs_initialize_the_command_sources(self):
+        workflow = (WINDOWS.parent / '.github/workflows/windows.yml').read_text()
+        for job in ('companion', 'windows'):
+            with self.subTest(job=job):
+                steps = workflow.split(f'\n  {job}:\n', 1)[1].split('\n\n  ', 1)[0]
+                checkout = next(line for line in steps.splitlines() if 'git submodule update' in line)
+                for name in ('kilix-content', 'kilix-transcript-clean', 'kilix-tmux'):
+                    self.assertIn('third_party/' + name, checkout.split())
+
     def fixture(self):
         dependency = repository(self.root / 'dependency')
         content = repository(self.root / 'content')
@@ -90,11 +99,12 @@ class PackagingTests(unittest.TestCase):
         git(content, 'commit', '-qam', 'Pin license')
         engine = repository(self.root / 'engine')
         transcript = repository(self.root / 'transcript')
+        tmux = repository(self.root / 'tmux')
         host = repository(self.root / 'host')
         (host / 'windows').mkdir()
         (host / 'windows/stage-commands.py').write_text('# fixture\n')
         for repo, name in [(engine, 'src'), (content, 'third_party/kilix-content'),
-                           (transcript, 'third_party/kilix-transcript-clean')]:
+                           (transcript, 'third_party/kilix-transcript-clean'), (tmux, 'third_party/kilix-tmux')]:
             git(host, 'submodule', 'add', '-q', str(repo), name)
         git(host, 'submodule', 'update', '--init', '--recursive')
         git(host, 'add', '.')
@@ -110,9 +120,11 @@ class PackagingTests(unittest.TestCase):
         exporter.export(output, host)
         with tarfile.open(output / 'kilix-0.2.2-windows-source.tar.gz') as archive:
             names = archive.getnames()
-        for name in ['src/LICENSE', 'third_party/kilix-content/license/LICENSE', 'third_party/kilix-transcript-clean/LICENSE']:
+        for name in ['src/LICENSE', 'third_party/kilix-content/license/LICENSE',
+                     'third_party/kilix-transcript-clean/LICENSE', 'third_party/kilix-tmux/LICENSE']:
             self.assertIn(name, names)
         revisions = json.loads((output / 'source-revisions.json').read_text())
+        self.assertEqual(revisions['third_party/kilix-tmux'], git(host / 'third_party/kilix-tmux', 'rev-parse', 'HEAD'))
         self.assertEqual(revisions['third_party/kilix-content/license'], git(host / 'third_party/kilix-content/license', 'rev-parse', 'HEAD'))
         for line in (output / 'SHA256SUMS').read_text().splitlines():
             digest, name = line.split('  ')
