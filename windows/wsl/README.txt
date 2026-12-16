@@ -60,13 +60,18 @@ transfers because Windows cannot access Linux shared-memory buffers.
 Use a trusted Linux uv executable to provide Python 3.12.14. Nothing is installed
 in the Windows Python environment.
 
-Create a public source bundle without local checkouts or credentials:
+From the host checkout, initialize third_party/kilix-content. Then run the
+following command from windows/wsl to build the default public bundle.
   python3 provision.py --output companion.tar.gz
-Add --with-apps to carry the five implemented application source closures for
-offline installs. Downloads use full commits and source-archives.json SHA256s,
-including explicit dependency pins. The exporter writes companion.tar.gz.sha256.
-No models or owner acceptance receipts are included. The broker source is also
-included for optional WSL session recovery.
+Needle, games, the optional recovery broker and their dependencies use full
+commit IDs and public SHA256s from source-archives.json. The exporter writes
+companion.tar.gz.sha256. Models and owner acceptance receipts are excluded.
+
+Adding --with-apps also selects Playalong, whose pinned revision requires a
+verified source carrier. Set KILIX_SOURCE_CARRIER_MANIFEST to the manifest
+path and KILIX_SOURCE_CARRIER_SHA256 to the trusted SHA256. For this export
+the carrier must include both Playalong and Needle with their dependencies.
+If configured, a carrier that fails verification stops the export.
 
 Alternatively, create the bundle from initialized source checkouts on Linux:
   python3 bundle.py --needle /path/to/kilix-needle --games /path/to/kilix-games \

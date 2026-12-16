@@ -229,6 +229,11 @@ class Sessions:
             # A shell from an ended session must not gain the context of a later
             # session that happens to reuse its human-readable name.
             child_env = dict(self.env, **{SESSION_KEY: name, TOKEN_KEY: token, RUNTIME_KEY: str(self.runtime)})
+            # The broker sets KITTY_PTY_BROKER_SESSION in the managed child.
+            # Pane commands also need the matching executable and runtime to
+            # verify the child's owner, including after the first window exits.
+            child_env.update(KITTY_PTY_BROKER_EXECUTABLE=str(self.binary),
+                             KITTY_PTY_BROKER_RUNTIME=str(self.runtime))
             argv = ([*self.prefix, 'run', '--id', name, '--journal-limit', str(JOURNAL_LIMIT), '--', *command]
                     if command is not None else [*self.prefix, 'attach', name])
             child = None

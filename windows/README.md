@@ -39,7 +39,7 @@ For a source checkout, preserve LF line endings for the MSYS2 and WSL scripts:
 ```sh
 git clone --config core.autocrlf=false --branch main https://github.com/itsmygithubacct/kilix.git
 cd kilix
-git -c core.autocrlf=false submodule update --init --recursive src third_party/kilix-content third_party/kilix-transcript-clean
+git -c core.autocrlf=false submodule update --init --recursive src third_party/kilix-content third_party/kilix-transcript-clean third_party/kilix-tmux
 git -C src config core.autocrlf false
 ```
 
@@ -410,11 +410,22 @@ No model files or personal acceptance receipts are included. CI first builds the
 Linux x86_64 `kitten` from the pinned engine with
 `sh windows/build-kitten.sh src "$(git rev-parse HEAD:src)" OUTPUT` and adds it
 with `provision.py --kitten OUTPUT`, which refuses a kitten built from another
-engine revision. For manual builds,
-use `python3 windows/wsl/provision.py --output companion.tar.gz`, then pass
-`-CompanionArchive PATH -CompanionSha256 HASH` to `package.ps1`. The catalog's
-optional `--with-apps` export includes additional pinned application sources.
-Setup never fetches a moving branch for application/game sources.
+engine revision.
+
+For manual builds, initialize Content with
+`git submodule update --init --recursive third_party/kilix-content`. Run
+`python3 windows/wsl/provision.py --output companion.tar.gz`, then pass
+`-CompanionArchive PATH -CompanionSha256 HASH` to `package.ps1`. The default
+bundle uses the public archive checksums for Needle, its dependencies, the
+games and the broker. All revisions are pinned in `wsl/source-revisions.json`.
+
+The optional `--with-apps` export also requests Playalong. Its pinned revision
+requires a verified source carrier. Set `KILIX_SOURCE_CARRIER_MANIFEST` and
+`KILIX_SOURCE_CARRIER_SHA256` to the manifest path and its trusted digest.
+A configured carrier must cover both Playalong and Needle for this export.
+Verification errors stop the build before any public fallback. The exporter
+excludes Git history and checkout metadata while retaining the source files
+and licenses.
 
 On Ubuntu/Debian, `-InstallWslDependencies` explicitly installs signed distribution
 build packages and PulseAudio clients using sudo. Python >=3.12 is used when
@@ -445,10 +456,14 @@ a hidden ttk widget with a clean system PATH. WSL GUI availability depends on
 the selected Linux interpreter; installing system `python3-tk` alone does not
 guarantee Tk in uv-managed Python. The terminal chooser remains available.
 
-The source archive includes the pinned engine and the recursive Content and
-transcript-clean source/license closure used by command staging. Export refuses
-dirty or mismatched checkouts. Source revisions, companion hashes, toolchain list,
-channel metadata and signing status are all covered by the release checksum file.
+The source archive includes the pinned engine, Content, transcript-clean and
+tmux controller sources and licenses. The portable package carries the controller
+under `wsl-bin/third_party/kilix-tmux` so the launcher can find it on systems
+without the Debian controller package. Export rejects dirty or mismatched
+checkouts. Both the Windows source export and the WSL checkout bundle use LF
+for Git text files unless the repository explicitly requests another line
+ending. The release checksum file covers source revisions, companion hashes,
+the toolchain list, channel metadata and signing status.
 
 Extract the entire archive before launching. `README.txt` contains profiles,
 shortcuts, and user configuration details. Launch `Kilix.exe --wsl Ubuntu` for a
@@ -610,6 +625,11 @@ closed. Existing application environments cannot be rewritten: direct Windows
 executables or long-running tools that cache old control credentials may need
 restarting. Use the `kilix` companion for native control after reconnecting.
 Retain the installation used by a live session until its work has finished.
+
+If `kilix pane list` reports `cannot verify caller broker ownership` in a
+session created by an older companion, finish any running work there. Start
+a new managed session from a fresh WSL pane after updating. Reattaching
+preserves the original process and its startup environment.
 
 The Linux regression suite builds the pinned broker and destroys a real client
 PTY, then verifies unchanged process identity/state, output while detached,

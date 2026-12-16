@@ -17,6 +17,12 @@ import tarfile
 import termios
 import time
 import tty
+
+# Playalong workers set PYTHONSAFEPATH. The bridge still needs its staged
+# modules, resolved from the script location independently of the caller.
+if __name__ == '__main__' and getattr(sys.flags, 'safe_path', False):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 import catalog as app_catalog
 from catalog_store import Catalog, find
 from recovery import refresh_environment
