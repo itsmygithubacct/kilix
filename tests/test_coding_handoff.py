@@ -164,6 +164,55 @@ class FailureTests(unittest.TestCase):
                 h.prepare({},True)
             self.assertTrue(h.live(identity(os.getpid())))
 
+    def test_private_metadata_reopens_an_atomically_replaced_receipt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            receipt = Path(temp) / 'record'
+            fresh = receipt.with_name('fresh')
+            real_open = os.open
+
+            def open_then_replace(path, flags):
+                fd = real_open(path, flags)
+                if fresh.exists():
+                    os.replace(fresh, receipt)
+                return fd
+
+            for mode in (0o600, 0o644):
+                with self.subTest(mode=mode):
+                    h.write(receipt, {'state': 'waiting'})
+                    h.write(fresh, {'state': 'failed'})
+                    fresh.chmod(mode)
+                    with patch.object(h.os, 'open', side_effect=open_then_replace) as opened:
+                        if mode == 0o600:
+                            self.assertEqual(h.read_private(receipt), {'state': 'failed'})
+                        else:
+                            with self.assertRaises(ValueError):
+                                h.read_private(receipt)
+                        self.assertEqual(opened.call_count, 2)
+
+    def test_private_metadata_bounds_retries_and_refuses_hard_links(self):
+        with tempfile.TemporaryDirectory() as temp:
+            receipt = Path(temp) / 'record'
+            h.write(receipt, {'state': 'waiting'})
+            link = receipt.with_name('link')
+            os.link(receipt, link)
+            with self.assertRaises(ValueError):
+                h.read_private(receipt)
+            link.unlink()
+            real_open = os.open
+            replacements = [receipt.with_name(str(i)) for i in range(3)]
+            for path in replacements:
+                h.write(path, {'state': 'waiting'})
+
+            def replace_each_time(path, flags):
+                fd = real_open(path, flags)
+                os.replace(replacements.pop(), receipt)
+                return fd
+
+            with patch.object(h.os, 'open', side_effect=replace_each_time):
+                with self.assertRaisesRegex(ValueError, 'changed repeatedly'):
+                    h.read_private(receipt)
+                self.assertFalse(replacements)
+
     def test_private_metadata_rejects_symlink_and_public_mode(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);target=root/'record';target.write_text('{}');target.chmod(0o644)

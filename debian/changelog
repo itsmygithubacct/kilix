@@ -1,3 +1,10 @@
+kilix (0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb2+help2+zell1+puzzllm1+zell2+agents1+camera2+ask1+handoff1) UNRELEASED; urgency=medium
+
+  * Reopen a session receipt replaced during a read. Check the new
+    file's ownership, permissions and link count before using it.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Wed, 16 Dec 2026 21:09:12 +0000
+
 kilix (0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb2+help2+zell1+puzzllm1+zell2+agents1+camera2+ask1) UNRELEASED; urgency=medium
 
   * Let Ask check a pending command operation by its ID.

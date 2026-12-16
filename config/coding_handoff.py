@@ -23,13 +23,19 @@ from tmux_servers import unregister as unregister_tmux_server
 
 
 def read_private(path):
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, 'rb') as stream:
-        info = os.fstat(stream.fileno())
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
-                or info.st_mode & 0o077 or info.st_nlink != 1 or info.st_size > 1048576):
-            raise ValueError('handoff metadata is not an owned private regular file')
-        return json.load(stream)
+    for _ in range(3):
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            # write() can replace the receipt between open and fstat. Discard
+            # that descriptor and check the replacement from the beginning.
+            if info.st_nlink == 0:
+                continue
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_mode & 0o077 or info.st_nlink != 1 or info.st_size > 1048576):
+                raise ValueError('handoff metadata is not an owned private regular file')
+            return json.load(stream)
+    raise ValueError('handoff metadata changed repeatedly while opening')
 
 
 def write(path, value):
