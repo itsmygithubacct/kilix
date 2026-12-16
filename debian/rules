@@ -91,6 +91,11 @@ endif
 execute_after_dh_fixperms-indep:
 	python3 -I debian/stage-private-bus.py
 
+# The desktop media build can require two complete, separately licensed games.
+# No network access or binary input is needed to build Kilix itself.
+execute_before_dh_gencontrol-arch:
+	python3 -I -B debian/game-releases.py dependencies debian/kilix-native.substvars
+
 # libkilix-encodec carries no shlibs file; the dependency is written in control.
 override_dh_shlibdeps:
 	dh_shlibdeps -- --ignore-missing-info

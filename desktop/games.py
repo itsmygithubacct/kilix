@@ -424,8 +424,11 @@ def _content_root(spec):
 def _catalog_ready(content_id, cp=None):
     cp = cp or load()
     spec = CONTENT_CATALOG.require(content_id)
-    if spec.source_type != "git" or not cp.has_section(content_id):
+    if spec.source_type != "git":
         return None
+    if not cp.has_section(content_id):
+        # A packaged game can be ready before this user's first launch.
+        return kilix_content.Installer.system_game(spec)
     directory = os.path.expanduser(cp.get(content_id, "dir", fallback=""))
     if not directory:
         return None
@@ -440,8 +443,12 @@ def _catalog_ready(content_id, cp=None):
         checkout = directory[:-len(nested) - 1]
         if os.path.lexists(os.path.join(checkout, ".git")):
             directory = checkout
-    return kilix_content.Installer(_content_root(spec)).ready(
-        spec, directory=directory)
+    installer = kilix_content.Installer(_content_root(spec))
+    # Re-evaluate the selected edition when returning from a managed source
+    # build. Keep an explicit external development directory intact.
+    if directory == installer.destination(spec):
+        directory = None
+    return installer.ready(spec, directory=directory)
 
 
 def _catalog_ensure(content_id, cp, report):

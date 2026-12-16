@@ -35,7 +35,7 @@ Description: terminal desktop built on the Kilix engine
 
 Package: kilix-native
 Architecture: amd64 arm64
-Depends: ${shlibs:Depends}, ${misc:Depends}
+Depends: ${shlibs:Depends}, ${misc:Depends}, ${kilix:GameDepends}
 Description: compiled helpers for the Kilix terminal desktop
  Kilix builds a few small C programs for each user the first time they are
  needed. This package carries them already built, so a machine that installs

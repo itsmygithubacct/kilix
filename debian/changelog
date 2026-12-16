@@ -1,3 +1,11 @@
+kilix (0.2.4~rc2+nvr1+games1) UNRELEASED; urgency=medium
+
+  * Select verified Kilix Billiards and Kilix Pinball builds and recognize
+    preinstalled games before the first launch.
+  * Support a desktop media build with separate offline game packages.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Wed, 16 Dec 2026 09:00:00 +0000
+
 kilix (0.2.4~rc2+nvr1) UNRELEASED; urgency=medium
 
   * Select the Camera Recorder with Frigate parity, the YAMNet provider and the optional Coral installer.

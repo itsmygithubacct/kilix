@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 from _env_support import sandbox_env
 
@@ -190,6 +191,25 @@ class VerdictTests(unittest.TestCase):
 
 
 class HelperTests(unittest.TestCase):
+    def test_release_pin_requires_verified_binary_and_never_uses_parent_git(self):
+        game = "kilix-billiards"
+        binary = f"/games/edition/bin/{game}"
+        release = Mock(game=game, revision="a" * 40)
+        release.name = "edition"
+        with patch.object(gate.subprocess, "run") as git:
+            release.verify.return_value = binary
+            self.assertEqual(gate.binary_pin(game, binary, [release]), release.revision)
+            release.verify.assert_called_once_with(Path("/games/edition"))
+            release.verify.return_value = None
+            self.assertIsNone(gate.binary_pin(game, binary, [release]))
+            release.verify.return_value = binary + ".old"
+            self.assertIsNone(gate.binary_pin(game, binary, [release]))
+            git.assert_not_called()
+            git.return_value = subprocess.CompletedProcess([], 0, "b" * 40 + "\n")
+            checkout = f"/games/{game}/bin/{game}"
+            self.assertEqual(gate.binary_pin(game, checkout, [release]), "b" * 40)
+            git.assert_called_once()
+
     def test_wsl_wrapper_names_map_to_catalog_ids_through_aliases(self):
         self.assertEqual(gate.wsl_ids(WSL_CATALOG, PINS),
                          {"kilix-pong": "kilix-pong", "kilix-lander": "terminal-lander"})

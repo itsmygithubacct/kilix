@@ -282,7 +282,10 @@ _seen = []
 
 class _ReadyProbe:
     def __init__(self, root, **_kwargs):
-        pass
+        self.root = root
+
+    def destination(self, spec):
+        return os.path.join(self.root, spec.install_id)
 
     def ready(self, spec, directory=None):
         _seen.append(directory)
@@ -300,13 +303,14 @@ try:
     for _game, _dir in (("kilix-pong", f"{_x}/kilix-pong/kilix-pong"),
                         ("pleb-tower", f"{_x}/pleb-tower"),
                         ("kilix-lights", f"{_x}/kilix-lights/kilix-lights/bin/"),
-                        ("kilix-pong", f"{tmp}/old/kilix-pong")):
+                        ("kilix-pong", f"{tmp}/old/kilix-pong"),
+                        ("kilix-billiards", f"{games.GAMES_DIR}/kilix-billiards")):
         write(f"[{_game}]\ndir = {_dir}\n")
         games._catalog_ready(_game)
 finally:
     games.kilix_content.Installer = _real_installer
 assert _seen == [f"{_x}/kilix-pong", f"{_x}/pleb-tower", f"{_x}/kilix-lights",
-                 f"{tmp}/old/kilix-pong"], _seen
+                 f"{tmp}/old/kilix-pong", None], _seen
 
 # A game installed by an earlier release from its old standalone repository
 # (0.2.4 moved Pong, Brokeout, Lights and others into kilix-games) is moved

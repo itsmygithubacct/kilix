@@ -232,9 +232,8 @@ The broker also logs the pane's output, which `kilix transcript clean` replays
 on a virtual screen with `kilix-transcript-clean`.
 
 **Content catalog.** The `kilix-content` submodule carries the pinned catalog
-`src/kilix_content/catalog/plebian.json`: each application, game, tool and
-model with its source revision, build, executable, launch mode and licences (37
-applications, 16 games, 2 tools and 43 models at the pinned `c8f0b0f5`). The
+`src/kilix_content/catalog/plebian.json`. It lists 39 applications, 28 games,
+2 tools and 48 models with their sources, launch settings and licences. The
 built-in desktop applications (File Manager, System Center, Settings Center,
 Software Center, Session Center, Notepad and more) are catalog entries served by
 one pinned `kilix-tui-utils` package. `kilix install` lists the catalog with the
@@ -247,6 +246,14 @@ receipt before downloading. In the model setup wizard, a notice-only group asks
 whether to install and claims no agreement. Groups with acceptance terms and
 registry models with no determined record still ask for acceptance. End of
 input counts as No.
+
+**Billiards and Pinball.** Run `kilix games play kilix-billiards` or
+`kilix games play kilix-pinball`. On Linux x86-64 with glibc 2.38 or newer,
+Kilix verifies the complete game download and reuses it offline. The games
+include effects made with ElevenLabs, mixed with their original sound.
+Use `KILIX_GAME_BUILD=source` for the original procedural audio.
+[Offline desktop packages](debian/README.games.md) can also supply the
+games on Plebian-OS.
 
 **Desktops and applications in panes.** `kilix desktop` prefers an external
 `kilix-95` checkout and falls back to the bundled `desktop/` tree; `kilix cap`,

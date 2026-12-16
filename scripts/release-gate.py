@@ -9,7 +9,7 @@ checkout's Debian version, ``release-artifacts/<version>/games-smoke.json``.
     Runs ``scripts/games-launch-smoke.py --setup --seconds 8
     --reply-delay-ms 1500 --require-clean-quit --start`` on this clean checkout,
     through ``kilix games play`` with the current profile. It then checks that
-    each game's installed checkout is at its catalog pin. Unless ``--no-wsl``
+    each checkout or verified game release matches its pin. Unless ``--no-wsl``
     is given, it also builds the WSL companion's games from the archives
     ``windows/wsl/catalog_sources.materialize`` extracts and runs the same
     check on those binaries (``--binary-dir``), with a throwaway HOME. It
@@ -324,8 +324,20 @@ def _smoke(root: Path, arguments: list[str], env: dict[str, str] | None = None) 
         return json.loads(output.read_text())
 
 
+def binary_pin(game: str, binary: str, releases) -> str | None:
+    """Identify a verified distribution or the installed Git checkout."""
+    directory = Path(binary).parent.parent
+    for release in releases:
+        if release.game == game and directory.name == release.name:
+            # Never let an enclosing checkout vouch for a damaged release.
+            return release.revision if release.verify(directory) == binary else None
+    found = subprocess.run(["git", "-C", os.path.dirname(binary), "rev-parse", "HEAD"],
+                           capture_output=True, text=True)
+    return found.stdout.strip() if found.returncode == 0 else None
+
+
 def installed_pins(root: Path, games) -> dict[str, str | None]:
-    """The commit each game's installed checkout is at (None: not installed)."""
+    """The verified revision of each installed game, or None if unavailable."""
     os.environ["KILIX_HOME"] = str(root)  # the launcher module reads it on import
     smoke = _load("games_launch_smoke", root / "scripts" / "games-launch-smoke.py")
     pins = {}
@@ -336,9 +348,10 @@ def installed_pins(root: Path, games) -> dict[str, str | None]:
             binary = None
         pins[game] = None
         if binary:
-            found = subprocess.run(["git", "-C", os.path.dirname(binary), "rev-parse", "HEAD"],
-                                   capture_output=True, text=True)
-            pins[game] = found.stdout.strip() if found.returncode == 0 else None
+            # installed_binary loads the launcher's pinned Content package.
+            from kilix_content import game_releases
+
+            pins[game] = binary_pin(game, binary, game_releases.RELEASES)
     return pins
 
 
