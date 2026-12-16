@@ -626,6 +626,11 @@ executables or long-running tools that cache old control credentials may need
 restarting. Use the `kilix` companion for native control after reconnecting.
 Retain the installation used by a live session until its work has finished.
 
+If `kilix pane list` reports `cannot verify caller broker ownership` in a
+session created by an older companion, finish any running work there. Start
+a new managed session from a fresh WSL pane after updating. Reattaching
+preserves the original process and its startup environment.
+
 The Linux regression suite builds the pinned broker and destroys a real client
 PTY, then verifies unchanged process identity/state, output while detached,
 graphics bytes, credential refresh, detach/kill behavior and exact child exit
