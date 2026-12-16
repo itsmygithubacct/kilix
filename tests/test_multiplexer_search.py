@@ -7,11 +7,26 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from unittest.mock import patch
 
 import test_multiplexer_boundaries as fixture
+
+
+class CapturedDriverTests(unittest.TestCase):
+    def test_compiler_client_loads_without_owner_sdk(self):
+        # Keep the driver isolated from the checkout and any installed Kilix.
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ('multiplexer_search.py', 'multiplexer_build_guards.py'):
+                shutil.copyfile(fixture.ROOT / 'config' / name, Path(tmp) / name)
+            result = subprocess.run(
+                [sys.executable, '-I', '-B', '-S', '-c',
+                 'import sys; sys.path.insert(0, sys.argv[1]); '
+                 'from multiplexer_search import request_search', tmp],
+                cwd=tmp, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class SearchTests(fixture.InstalledBuildTests):
