@@ -29,6 +29,8 @@ class ControlReadiness(unittest.TestCase):
         platform._service = Mock()
         return platform, clock
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'private GUI buses are Linux-only (systemd 252+, cgroup v2, pidfd); SupervisedPlatform refuses elsewhere')
     def test_bind_chmod_listen_gap_retries_then_authenticates_exact_peer(self):
         p, clock = self.fixture([FileNotFoundError(), PermissionError(errno.EACCES, 'before chmod'),
                                  ConnectionRefusedError()])
@@ -65,6 +67,8 @@ class ControlReadiness(unittest.TestCase):
         self.assertEqual(clock[0], 10.0)
         p.control.getsockopt.assert_not_called()
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'private GUI buses are Linux-only (systemd 252+, cgroup v2, pidfd); SupervisedPlatform refuses elsewhere')
     def test_peer_authentication_after_retry_rejects_wrong_uid_pid_or_dead_peer(self):
         for peer, dead in [((4321, 1000, 1000), False), ((4322, 0, 0), False), ((4321, 0, 0), True)]:
             with self.subTest(peer=peer, dead=dead):
@@ -75,6 +79,8 @@ class ControlReadiness(unittest.TestCase):
                         p._connect_control('/fixture', 11.0)
                 p._service.assert_not_called()
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'private GUI buses are Linux-only (systemd 252+, cgroup v2, pidfd); SupervisedPlatform refuses elsewhere')
     def test_replaced_service_is_not_accepted_after_peer_authentication(self):
         p, clock = self.fixture([PermissionError(errno.EACCES, "before chmod")])
         p._service.side_effect = PlatformUnsupported('invocation replaced')

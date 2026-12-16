@@ -5,6 +5,8 @@
 # so this installer bootstraps a pinned Nim toolchain of its own rather than
 # asking the user to install one system-wide. Nothing here needs root.
 set -euo pipefail
+# Locate portable.sh without dirname(1): callers may run this on a bare PATH.
+case "${BASH_SOURCE[0]}" in */*) . "${BASH_SOURCE[0]%/*}/portable.sh" ;; *) . ./portable.sh ;; esac
 umask 077
 
 KILIX_HOME="${KILIX_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -85,7 +87,7 @@ case "$KILIX_CHAWAN_DIR" in
   /*) ;;
   *) die "KILIX_CHAWAN_DIR must be a normalized absolute path: $KILIX_CHAWAN_DIR" ;;
 esac
-chawan_dir="$(realpath -m -- "$KILIX_CHAWAN_DIR" 2>/dev/null)" \
+chawan_dir="$(kilix_realpath_m "$KILIX_CHAWAN_DIR" 2>/dev/null)" \
   || die "could not normalize KILIX_CHAWAN_DIR=$KILIX_CHAWAN_DIR"
 [ "$chawan_dir" = "$KILIX_CHAWAN_DIR" ] \
   || die "KILIX_CHAWAN_DIR must be normalized and contain no symlink components: $KILIX_CHAWAN_DIR"
@@ -125,7 +127,7 @@ if [ ! -e "$chawan_dir" ] && [ ! -L "$chawan_dir" ] && ! download_allowed; then
   die "kilix-chawan is not installed at $chawan_dir; set KILIX_CHAWAN_AUTO_INSTALL=1 to download it"
 fi
 
-for command in git make cc pkg-config tar xz sha256sum; do
+for command in git "$(kilix_make_tool)" cc pkg-config tar xz "$(kilix_sha256_tool)"; do
   command -v "$command" >/dev/null 2>&1 \
     || die "$command is required (install git, make, a C compiler, pkg-config, xz-utils, and coreutils)"
 done
@@ -143,7 +145,7 @@ fetch_verified() {
   curl -fsSL --proto '=https' --tlsv1.2 -o "$temporary" -- "$url" \
     || { rm -f -- "$temporary"; die "download failed: $url"; }
   local got
-  got="$(sha256sum -- "$temporary" | cut -d' ' -f1)"
+  got="$(kilix_sha256 "$temporary")"
   if [ "$got" != "$want" ]; then
     rm -f -- "$temporary"
     die "checksum mismatch for $url (expected $want, got $got)"
@@ -365,7 +367,7 @@ build_checkout() {
   [ "$CHA_SFTP" = 1 ] || log "building without SFTP support"
   log "building $directory"
   PATH="$(dirname "$NIM_BIN"):$PATH" \
-  make --no-print-directory -C "$directory" \
+  kilix_make --no-print-directory -C "$directory" \
        NIM="$NIM_BIN" CHA_SFTP="$CHA_SFTP" \
        -j "$(nproc 2>/dev/null || echo 2)" >&2 \
     || die "build failed"
@@ -435,7 +437,7 @@ advance_existing_checkout() {
 if git -C "$chawan_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   checkout_root="$(git -C "$chawan_dir" rev-parse --show-toplevel 2>/dev/null)" \
     || die "could not resolve the kilix-chawan checkout root"
-  checkout_root="$(realpath -m -- "$checkout_root")"
+  checkout_root="$(kilix_realpath_m "$checkout_root")"
   [ "$checkout_root" = "$chawan_dir" ] \
     || die "$chawan_dir is nested inside a different Git checkout: $checkout_root"
   origin="$(git -C "$chawan_dir" remote get-url origin 2>/dev/null || true)"

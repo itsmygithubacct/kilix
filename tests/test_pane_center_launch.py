@@ -14,6 +14,8 @@ from test_agent_control_refresh import Fixture, SID
 import agent_control as control
 import pane_center_launch as launch
 from kilix_sdk import caller_context
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from _env_support import SYSTEM_PATH  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -84,6 +86,7 @@ class RouteTests(Fixture):
         (self.proc / '100/comm').write_text('python3\n')
         (self.proc / '200/comm').write_text('codex\n')
         with mock.patch.object(caller_context, '_PROC', self.proc), \
+                mock.patch.object(caller_context, '_ANCESTRY', True), \
                 mock.patch.object(caller_context.os, 'getpid', return_value=100):
             result, execute, output = self.dispatch({**self.fresh,
                 'KILIX_KITTEN': str(self.new_kitten)}, parent=200)
@@ -115,7 +118,7 @@ class HostDispatchTests(unittest.TestCase):
         self.kitten.write_text('#!' + sys.executable + '\nimport json\n'
             'print(json.dumps([{"id":1,"tabs":[{"id":1,"windows":[{"id":3}]}]}]))\n')
         self.kitten.chmod(0o700)
-        self.env = {'PATH': '/usr/bin:/bin', 'HOME': str(self.home),
+        self.env = {'PATH': SYSTEM_PATH, 'HOME': str(self.home),
             'KILIX_TUI_UTILS_PREFIX': str(self.prefix), 'KILIX_KITTEN': str(self.kitten),
             'KILIX_RC_PASSWORD_FILE': str(self.password),
             'KITTY_LISTEN_ON': 'unix:/fixture-terminal', 'KITTY_WINDOW_ID': '3'}
@@ -129,6 +132,8 @@ class HostDispatchTests(unittest.TestCase):
                 'credential': str(self.password), 'kitten': str(self.kitten)})
             self.assertEqual(list(self.home.iterdir()), [])
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         "the shared app-server guard walks Linux /proc ancestry (caller_context.require_pane_local); other platforms keep the transport's behavior")
     def test_real_shared_server_refuses_before_toolkit(self):
         server = ('import ctypes, subprocess, sys\n'
             'assert ctypes.CDLL(None).prctl(15, b"codex", 0, 0, 0) == 0\n'
@@ -142,7 +147,7 @@ class HostDispatchTests(unittest.TestCase):
         self.assertEqual(list(self.home.iterdir()), [])
 
     def test_help_needs_no_connection(self):
-        env = {'PATH': '/usr/bin:/bin', 'HOME': str(self.home),
+        env = {'PATH': SYSTEM_PATH, 'HOME': str(self.home),
                'KILIX_TUI_UTILS_PREFIX': str(self.prefix)}
         result = subprocess.run([str(ROOT / 'kilix'), 'panes', '--help'], env=env,
             capture_output=True, text=True, timeout=5)

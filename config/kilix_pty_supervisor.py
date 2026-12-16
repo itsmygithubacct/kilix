@@ -23,6 +23,7 @@ import signal
 import threading
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -478,6 +479,11 @@ def main(argv=None):
     controller = authority.Controller(broker, str(args.state.resolve()))
     result = {"schema": "kilix.pty.supervisor/v1", "issued": False, "read_only": args.read_only}
     try:
+        if not sys.platform.startswith("linux"):
+            # Refused before any selection is asked for: the actor would be refused anyway.
+            result["reason"] = "platform_unsupported"
+            raise ValueError(f"the constrained actor runs under bubblewrap in Linux namespaces, "
+                             f"and this host ({sys.platform}) has neither; nothing was selected")
         result['runtime_asset_sha256'] = runtime_assets()
         if args.owned_pane:
             from kilix_pty_pane_lookup import PaneLookup

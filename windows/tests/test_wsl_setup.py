@@ -182,9 +182,37 @@ class SetupTests(unittest.TestCase):
             with tarfile.open(output) as bundle:
                 names = bundle.getnames()
                 self.assertEqual('kitten/kitten' in names, expected)
+                self.assertIn(b'Public pinned companion source.', bundle.extractfile('README-bundle.txt').read())
                 if expected:
                     self.assertEqual(bundle.extractfile('kitten/kitten').read(), b'binary')
                     self.assertEqual(bundle.getmember('kitten/kitten').mode & 0o777, 0o755)
+
+    def test_provision_excludes_carrier_git_directories_and_gitfiles(self):
+        provision = load_provision()
+
+        def materialize(prefixes, tree, cache):
+            app = tree / 'apps/kilix-playalong'
+            (app / '.git/objects').mkdir(parents=True)
+            (app / '.git/config').write_text('local checkout metadata')
+            (app / '.gitmodules').write_text('tracked submodule declaration')
+            dependency = app / 'third_party/example'
+            dependency.mkdir(parents=True)
+            (dependency / '.git').write_text('gitdir: ../../.git/modules/example')
+            (dependency / 'LICENSE').write_text('dependency license')
+            return {'apps/kilix-playalong': 'b' * 40}
+
+        output = self.home / 'companion.tar.gz'
+        with patch.object(provision, 'materialize', side_effect=materialize), \
+                patch.object(provision, 'patch_needle'), patch('sys.stdout', io.StringIO()):
+            provision.provision(output, self.home / 'cache', with_apps=True)
+        with tarfile.open(output) as bundle:
+            names = bundle.getnames()
+            notice = bundle.extractfile('README-bundle.txt').read()
+            self.assertIn(b'optional applications', notice)
+            self.assertNotIn(b'Public', notice)
+            self.assertIn('apps/kilix-playalong/.gitmodules', names)
+            self.assertIn('apps/kilix-playalong/third_party/example/LICENSE', names)
+            self.assertFalse(any('.git' in Path(name).parts for name in names))
 
     def test_provision_adds_only_a_kitten_built_from_the_engine_pin(self):
         provision = load_provision()

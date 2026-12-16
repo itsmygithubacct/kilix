@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -103,6 +104,8 @@ class RegistryIdentityTests(unittest.TestCase):
         (self.root / 'stat').write_text('4242 (fixture) S ' + '0 ' * 18 + str(ticks) + ' 0\n')
         (self.root / 'boot').write_text(boot + '\n')
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'the laptop session registry needs Linux birth identity (boot_id) and a pidfd to close safely')
     def test_host_identity_and_stable_close(self):
         host.record_session('test', 4242)
         self.assertEqual(host.session_pid('test'), 4242)

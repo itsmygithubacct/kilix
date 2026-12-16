@@ -41,6 +41,14 @@ class MachineError(Exception):
     """A recognized question that could not be read."""
 
 
+#: FreeBSD answers through sysctl(8) and BSD ps(1); it mounts no /proc.
+BSD = sys.platform.startswith("freebsd")
+
+
+def _sysctl(name: str) -> str:
+    return _run(["/sbin/sysctl", "-n", name]).strip()
+
+
 def _run(argv: list[str], timeout: float = 6.0) -> str:
     """Output of a listing command, or a MachineError naming what is missing."""
     program = shutil.which(argv[0])
@@ -113,6 +121,12 @@ def _os() -> str:
 
 
 def _cpu_model() -> str:
+    if BSD:
+        model = " ".join(_sysctl("hw.model").split())
+        threads = os.cpu_count() or 0
+        cores = int(_try(["/sbin/sysctl", "-n", "kern.smp.cores"]).strip() or threads)
+        count = f"{cores} cores, {threads} threads" if cores != threads else f"{threads} cores"
+        return f"{model or os.uname().machine}, {count}"
     model = ""
     cores: set[tuple[str, str]] = set()
     physical = core = ""
@@ -137,6 +151,8 @@ def _cpu_model() -> str:
 
 
 def _ram_total() -> str:
+    if BSD:
+        return f"{_size(int(_sysctl('hw.physmem')))} of memory installed"
     for line in _read("/proc/meminfo").splitlines():
         if line.startswith("MemTotal:"):
             return f"{_size(int(line.split()[1]) * 1024)} of memory installed"
@@ -204,8 +220,13 @@ def _gpu_load() -> str:
 
 def _top(key: str) -> str:
     column = "%mem" if key == "memory" else "%cpu"
-    out = _run(["ps", "-eo", f"comm:32,pid,{column},rss", f"--sort=-{'rss' if key == 'memory' else '%cpu'}",
-                "--no-headers"])
+    if BSD:  # -m sorts by memory, -r by cpu; "=" drops the header. One -o per
+        # column: BSD ps takes everything after "comm=" as that column's header.
+        out = _run(["ps", "-ax", "-m" if key == "memory" else "-r",
+                    "-o", "comm=", "-o", "pid=", "-o", f"{column}=", "-o", "rss="])
+    else:
+        out = _run(["ps", "-eo", f"comm:32,pid,{column},rss", f"--sort=-{'rss' if key == 'memory' else '%cpu'}",
+                    "--no-headers"])
     rows = []
     for line in out.splitlines()[:5]:
         parts = line.split()
@@ -224,6 +245,9 @@ def _top(key: str) -> str:
 
 
 def _process_count() -> str:
+    if BSD:
+        count = len(_run(["ps", "-ax", "-o", "pid="]).split()) - 1  # less ps itself
+        return f"{count} processes"
     count = sum(1 for entry in os.scandir("/proc") if entry.name.isdigit())
     return f"{count} processes"
 
@@ -296,7 +320,13 @@ def _listening(port: str | None) -> str:
 # --- disks, screen, devices ---------------------------------------------------
 
 def _last_boot() -> str:
-    seconds = float(_read("/proc/uptime").split()[0])
+    if BSD:  # "{ sec = 1764700000, usec = 123 } Wed Dec  3 ..."
+        match = re.search(r"sec = (\d+)", _sysctl("kern.boottime"))
+        if not match:
+            raise MachineError("boot time observation is incomplete")
+        seconds = time.time() - int(match.group(1))
+    else:
+        seconds = float(_read("/proc/uptime").split()[0])
     booted = datetime.fromtimestamp(time.time() - seconds).astimezone()
     days, rest = divmod(int(seconds), 86400)
     hours, minutes = rest // 3600, rest % 3600 // 60

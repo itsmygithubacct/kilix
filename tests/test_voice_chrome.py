@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import termios
+import time
 import types
 import unittest
 from unittest import mock
@@ -685,6 +686,111 @@ class VoiceSegmentTests(unittest.TestCase):
             self.assertEqual(request["op"], "dictate")
             self.voice._finish_dictation()
 
+    def _connect_as_kilix_voiced(self, path):
+        """Connect to a receiver as kilix-voiced does: seqpacket, then datagram, then stream."""
+        for kind in (socket.SOCK_SEQPACKET, socket.SOCK_DGRAM, socket.SOCK_STREAM):
+            endpoint = socket.socket(socket.AF_UNIX, kind)
+            endpoint.settimeout(1.0)
+            try:
+                endpoint.connect(path)
+            except OSError:
+                endpoint.close()
+                continue
+            self.addCleanup(endpoint.close)
+            return endpoint
+        self.fail(f"no socket type connects to {path}")
+
+    def _begin_with_daemon(self, window_id, name):
+        """Begin a pane's dictation and return the daemon's connection to its receiver."""
+        session = Path(self.tmp.name) / name
+        with mock.patch.dict(
+                os.environ, {"KILIX_SESSION_HOME": str(session)}, clear=False), \
+                mock.patch.object(self.voice, "_availability", return_value={
+                    "speak": False, "dictate": True}), \
+                mock.patch.object(self.voice, "send_control", return_value={"ok": True}), \
+                mock.patch.object(self.voice, "ensure_voice_timer"), \
+                mock.patch.object(self.voice, "_invalidate"):
+            self.assertIsNone(self.voice.begin_dictation(window_id))
+        self.addCleanup(self.voice._finish_dictation)
+        return self._connect_as_kilix_voiced(self.voice.voice_state.dictation_path)
+
+    def _poll_until(self, done):
+        for _ in range(100):
+            self.voice.poll_dictation()
+            if done():
+                return
+            time.sleep(0.02)
+
+    def test_the_pane_receiver_is_a_seqpacket_socket(self):
+        # kilix-voiced tries SOCK_SEQPACKET first; a datagram receiver capped
+        # every message at the host's datagram limit, 8 KiB on FreeBSD.
+        endpoint = self._begin_with_daemon(81, "seqpacket-session")
+        self.assertEqual(endpoint.type, socket.SOCK_SEQPACKET)
+
+    def test_a_final_over_a_freebsd_datagram_reaches_the_pane(self):
+        # About 4,000 words, 20 KB: refused as one datagram on FreeBSD
+        # (net.local.dgram.maxdgram 8192), carried as one seqpacket record.
+        endpoint = self._begin_with_daemon(82, "large-final-session")
+        words = " ".join("w%d" % n for n in range(4000))
+        endpoint.send(json.dumps({"final": words}).encode())
+        with mock.patch.object(self.voice, "deliver_dictation") as deliver, \
+                mock.patch.object(self.voice, "send_control") as control, \
+                mock.patch.object(self.voice, "report_async_error") as error, \
+                mock.patch.object(self.voice, "_invalidate"):
+            self._poll_until(lambda: deliver.called)
+        deliver.assert_called_once_with(words)
+        error.assert_not_called()
+        control.assert_not_called()
+        self.assertFalse(self.voice.voice_state.listening)
+
+    def _deliver_records(self, window_id, name, records):
+        """Send `records` to a pane's receiver as they are, then poll it until the turn ends."""
+        endpoint = self._begin_with_daemon(window_id, name)
+        for record in records:
+            endpoint.send(record)
+        with mock.patch.object(self.voice, "deliver_dictation") as deliver, \
+                mock.patch.object(self.voice, "send_control") as control, \
+                mock.patch.object(self.voice, "report_async_error") as error, \
+                mock.patch.object(self.voice, "_invalidate"):
+            self._poll_until(lambda: not self.voice.voice_state.listening)
+        return deliver, control, error
+
+    def test_messages_joined_in_one_read_are_each_handled_in_a_pane(self):
+        # FreeBSD 15 reads a partial and the final queued behind it as one
+        # record; decoded whole, neither was valid JSON and the words were lost.
+        deliver, control, error = self._deliver_records(
+            84, "joined-session",
+            [b'{"partial": "half heard"}\n{"final": "all words"}\n'])
+        deliver.assert_called_once_with("all words")
+        error.assert_not_called()
+        control.assert_not_called()
+
+    def test_a_message_split_across_reads_is_put_back_together_in_a_pane(self):
+        # FreeBSD 15 also ends a read inside a message, at the read's size.
+        words = " ".join("w%d" % n for n in range(4000))
+        frame = json.dumps({"final": words}).encode() + b"\n"
+        deliver, control, error = self._deliver_records(
+            85, "split-session", [frame[:9000], frame[9000:20000], frame[20000:]])
+        deliver.assert_called_once_with(words)
+        error.assert_not_called()
+        control.assert_not_called()
+
+    def test_a_daemon_that_ends_the_connection_first_is_reported(self):
+        # kilix-voiced closes a turn's connection only after its last message:
+        # an end before the words is reported, and the turn stopped, at once.
+        endpoint = self._begin_with_daemon(83, "hangup-session")
+        endpoint.close()
+        with mock.patch.object(self.voice, "send_control") as control, \
+                mock.patch.object(self.voice, "report_async_error") as error, \
+                mock.patch.object(self.voice, "_invalidate"):
+            self._poll_until(lambda: error.called)
+        error.assert_called_once()
+        self.assertEqual(error.call_args.args[0], "Dictation failed")
+        self.assertIn("closed the dictation connection", error.call_args.args[1])
+        control.assert_called_once_with({"op": "stop-dictation"}, spawn=False)
+        self.assertFalse(self.voice.voice_state.listening)
+        self.assertIsNone(self.voice.voice_state.dictation_socket)
+
     def test_lost_dictation_ack_stops_a_possibly_open_microphone(self):
         session = Path(self.tmp.name) / "lost-ack-session"
         with mock.patch.dict(
@@ -973,6 +1079,11 @@ class VoiceSegmentTests(unittest.TestCase):
         except OSError as error:
             self.skipTest(f"SOCK_SEQPACKET socketpair unavailable: {error}")
         self.addCleanup(receiver.close)
+        # The daemon's side of the contract: a receive buffer that holds one
+        # whole request. Linux sizes this by the sender; FreeBSD by the
+        # receiver, whose default (net.local.seqpacket.recvspace) is 64 KiB.
+        receiver.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF,
+                            self.voice._CONTROL_MAX_REQUEST_BYTES + 4096)
         receiver.send(json.dumps({"ok": True, "chunks": 1}).encode())
         text = "😀" * self.voice._MAX_REQUEST_CHARS
 

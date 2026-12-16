@@ -6,7 +6,7 @@ import subprocess
 import sys
 from types import SimpleNamespace
 import unittest
-from _env_support import sandbox_env
+from _env_support import SYSTEM_PYTHON, sandbox_env
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'config'))
@@ -21,7 +21,7 @@ except ImportError:
 class ScreenSaverTests(unittest.TestCase):
     @unittest.skipUnless(Gio and shutil.which('dbus-run-session'), 'GI and private D-Bus required')
     def test_real_two_bus_caller_and_service_lifecycle(self):
-        result = subprocess.run(['dbus-run-session', '--', '/usr/bin/python3',
+        result = subprocess.run(['dbus-run-session', '--', SYSTEM_PYTHON,
                                  str(ROOT / 'tests/fixtures/screensaver_bridge_fixture.py'),
                                  'host', str(ROOT / 'config/kilix_sdk/portal_bridge.py')],
                                 capture_output=True, text=True, timeout=50)

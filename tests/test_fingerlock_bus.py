@@ -116,6 +116,8 @@ class BusTestCase(unittest.TestCase):
 
 
 class ConcurrentPathsTests(BusTestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'fingerlock is Linux-only (fprintd, polkit, logind, SO_PEERPIDFD); it refuses elsewhere')
     def test_a_scan_runs_while_the_monitor_and_the_logind_watch_run(self):
         result = self.run_scenario("scan")
         self.assertTrue(result["watch_ready"])
@@ -132,6 +134,8 @@ class ConcurrentPathsTests(BusTestCase):
         self.assertEqual(result["status"]["watch"], {"monitor": "running", "sleep_guard": "ready",
                                                      "required": True})
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'fingerlock is Linux-only (fprintd, polkit, logind, SO_PEERPIDFD); it refuses elsewhere')
     def test_a_lock_hint_during_a_scan_stops_it(self):
         result = self.run_scenario("lock-hint")
         self.assertEqual(result["reply"]["code"], "EACCESS", result["reply"])
@@ -143,6 +147,8 @@ class ConcurrentPathsTests(BusTestCase):
         self.assertIn("verify-stop", names)
         self.assertIn("release", names)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'fingerlock is Linux-only (fprintd, polkit, logind, SO_PEERPIDFD); it refuses elsewhere')
     def test_a_lock_signal_during_a_scan_stops_it(self):
         result = self.run_scenario("lock-signal")
         self.assertEqual(result["reply"]["code"], "EACCESS", result["reply"])
@@ -178,6 +184,8 @@ class SleepSignalTests(BusTestCase):
 
 
 class PolkitCheckTests(BusTestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'fingerlock is Linux-only (fprintd, polkit, logind, SO_PEERPIDFD); it refuses elsewhere')
     def test_the_request_travels_over_dbus_not_argv(self):
         result = self.run_scenario("scan")     # helper processes are forbidden in every scenario
         checks = [e for e in result["events"] if e["event"] == "polkit-check"]
@@ -188,6 +196,8 @@ class PolkitCheckTests(BusTestCase):
             self.assertIn('Requested name: "secret-entry-name"', check["details"]["polkit.message"])
             self.assertEqual(len(check["details"]["fingerlock.digest"]), 64)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'fingerlock is Linux-only (fprintd, polkit, logind, SO_PEERPIDFD); it refuses elsewhere')
     def test_withdrawal_cancels_the_open_dialog(self):
         result = self.run_scenario("withdraw")
         self.assertEqual(result["reply"]["code"], "EACCESS", result["reply"])
@@ -198,6 +208,8 @@ class PolkitCheckTests(BusTestCase):
         self.assertTrue(cancel["matched"])
         self.assertFalse(self.times(result, "claim"))      # the reader was never claimed
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'fingerlock is Linux-only (fprintd, polkit, logind, SO_PEERPIDFD); it refuses elsewhere')
     def test_a_dismissed_dialog_is_cancelled_not_approved(self):
         result = self.run_scenario("dismiss")
         self.assertEqual(result["reply"]["code"], "EACCESS")

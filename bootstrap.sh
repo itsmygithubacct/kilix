@@ -41,6 +41,11 @@ for a in "$@"; do
 done
 log(){ printf 'kilix: %s\n' "$*" >&2; }
 
+if [ "$(uname -s)" != Linux ]; then
+  # Upstream publishes prebuilt bundles for Linux (and macOS apps) only.
+  log "no prebuilt kitty bundle exists for $(uname -s); build the fork with ./build.sh"
+  exit 1
+fi
 case "$(uname -m)" in
   x86_64|amd64)  KARCH=x86_64 ;;
   aarch64|arm64) KARCH=arm64 ;;

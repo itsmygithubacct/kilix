@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Install the locked CUDA/FlashAttention audition runtime on an eligible GPU.
 set -euo pipefail
+# Locate portable.sh without dirname(1): callers may run this on a bare PATH.
+case "${BASH_SOURCE[0]}" in */*) . "${BASH_SOURCE[0]%/*}/portable.sh" ;; *) . ./portable.sh ;; esac
 umask 077
 
 KILIX_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -31,6 +33,8 @@ case "${1:-}" in
 esac
 
 [ "$(id -u)" -ne 0 ] || fail 'run this as the desktop user'
+[ "$_kilix_userland" = gnu ] \
+  || fail 'this runtime needs CUDA, which NVIDIA ships for Linux only; Qwen speech is Linux-only'
 [ "$(uname -m)" = x86_64 ] || fail 'this locked GPU runtime supports x86_64 only'
 [ -x /usr/bin/python3.13 ] || fail 'the Debian Python 3.13 interpreter is required'
 [ "${CUDA_VISIBLE_DEVICES:-0}" = 0 ] \
@@ -52,7 +56,7 @@ mkdir -p -- "$root/generations" "$root/tmp"
 [ ! -e "$current" ] || [ -L "$current" ] \
   || fail 'the managed Qwen GPU current path is not a symlink'
 exec 9<"$root"
-flock 9
+kilix_lock_fd 9
 if [ -L "$current" ]; then
   previous="$(readlink -- "$current")"
   case "$previous" in "$root/generations/"*) ;; \
@@ -84,6 +88,6 @@ assert y.shape == q.shape and bool(torch.isfinite(y).all())
 printf '%s\n' "$digest" >"$generation/.kilix-verified"
 link="$root/.current-$$"
 ln -s -- "$generation" "$link"
-mv -fT -- "$link" "$current" || fail 'could not publish the Qwen GPU runtime'
+kilix_mv_onto -f "$link" "$current" || fail 'could not publish the Qwen GPU runtime'
 printf 'kilix qwen gpu: runtime ready; model downloads after first-use notice\n' >&2
 printf '%s\n' "$current/bin/python"

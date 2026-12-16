@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _env_support import sandbox_env
+from _env_support import SYSTEM_PATH, sandbox_env
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = ("venv", "fetch", "means", "story", "neurons", "neuron", "bench")
@@ -25,7 +25,7 @@ class LlmLabVerbTests(unittest.TestCase):
         self.home.mkdir()
         self.env = sandbox_env(
             HOME=str(self.home),
-            PATH="/usr/bin:/bin",
+            PATH=SYSTEM_PATH,
             TERM="xterm",
         )
 

@@ -30,6 +30,7 @@ class BrokerCallerBindingTests(Fixture):
                                       'attach', SIBLING], dict(self.fresh,
             KITTY_PTY_BROKER_SESSION=SIBLING, KITTY_WINDOW_ID='4'), parent=20)
         for patcher in (mock.patch.object(caller_context, '_PROC', self.proc),
+                        mock.patch.object(caller_context, '_ANCESTRY', True),
                         mock.patch.object(caller_context.os, 'getpid', return_value=100)):
             patcher.start()
             self.addCleanup(patcher.stop)

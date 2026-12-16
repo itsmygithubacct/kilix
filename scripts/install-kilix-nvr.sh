@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Prepare the exact kilix-nvr camera recorder selected by this Kilix checkout.
 set -euo pipefail
+# Locate portable.sh without dirname(1): callers may run this on a bare PATH.
+case "${BASH_SOURCE[0]}" in */*) . "${BASH_SOURCE[0]%/*}/portable.sh" ;; *) . ./portable.sh ;; esac
 umask 077
 
 KILIX_HOME="${KILIX_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -16,7 +18,7 @@ KILIX_NVR_ALLOW_MUTABLE_REF="${KILIX_NVR_ALLOW_MUTABLE_REF:-0}"
 # resolves it — a first-use download and an existing checkout alike — so a moved
 # pin reaches machines that already have the component. Set
 # KILIX_NVR_KEEP_EXISTING_CHECKOUT=1 to work from a checkout as it is.
-KILIX_NVR_DEFAULT_REF=c9b5c0cc27d377c06e29dbd9405b219e7a19e6f9
+KILIX_NVR_DEFAULT_REF=fa37a4f7f8863842955b995a08fa1fef819b4611
 
 die() { printf 'kilix nvr: %s\n' "$*" >&2; exit 1; }
 log() { printf 'kilix nvr: %s\n' "$*" >&2; }
@@ -58,7 +60,7 @@ case "$KILIX_NVR_DIR" in
   /*) ;;
   *) die "KILIX_NVR_DIR must be a normalized absolute path: $KILIX_NVR_DIR" ;;
 esac
-nvr_dir="$(realpath -m -- "$KILIX_NVR_DIR" 2>/dev/null)" \
+nvr_dir="$(kilix_realpath_m "$KILIX_NVR_DIR" 2>/dev/null)" \
   || die "could not normalize KILIX_NVR_DIR=$KILIX_NVR_DIR"
 [ "$nvr_dir" = "$KILIX_NVR_DIR" ] \
   || die "KILIX_NVR_DIR must be normalized and contain no symlink components: $KILIX_NVR_DIR"
@@ -67,7 +69,7 @@ case "$nvr_dir" in
     die "refusing broad kilix-nvr checkout path: $nvr_dir" ;;
 esac
 
-for command in git make cc python3; do
+for command in git "$(kilix_make_tool)" cc python3; do
   command -v "$command" >/dev/null 2>&1 \
     || die "$command is required (install git, make, a C compiler, and sqlite3 and zlib development headers)"
 done
@@ -116,11 +118,13 @@ build_checkout() {
   # so the closure is resolved before anything is compiled. A trusted
   # packaged tree is not a Git checkout and must already carry it.
   if git -C "$directory" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git -C "$directory" submodule update --init --recursive >&2 \
+    # Walk every dependency pinned by this tree. Limit each fetch to its
+    # own repository so a nested fetch also follows the selected tree.
+    git -C "$directory" -c fetch.recurseSubmodules=false submodule update --init --recursive >&2 \
       || die "could not prepare the pinned kilix-nvr module closure"
   fi
   log "building $directory"
-  make --no-print-directory -C "$directory" >&2 \
+  kilix_make --no-print-directory -C "$directory" >&2 \
     || die "build failed (install a C toolchain and zlib development headers)"
   if [ ! -f "$binary" ] || [ -L "$binary" ] || [ ! -x "$binary" ]; then
     die "build did not produce a regular executable: $binary"
@@ -133,7 +137,9 @@ checkout_ref() {
        && [ -n "$(git -C "$directory" status --porcelain --untracked-files=normal 2>/dev/null)" ]; then
     die "ref checkout refused because $directory has local modifications"
   fi
-  git -C "$directory" fetch --no-tags origin "$ref" >&2 \
+  # Git can otherwise fetch obsolete submodule commits from intermediate
+  # revisions during an upgrade. build_checkout resolves the selected pins.
+  git -C "$directory" fetch --no-tags --no-recurse-submodules origin "$ref" >&2 \
     || die "could not fetch KILIX_NVR_REF=$ref"
   target="$(git -C "$directory" rev-parse --verify 'FETCH_HEAD^{commit}' 2>/dev/null)" \
     || die "KILIX_NVR_REF did not resolve to a commit"
@@ -197,13 +203,28 @@ advance_existing_checkout() {
 import ctypes
 import os
 import sys
+import errno
+import shlex
 library = ctypes.CDLL(None, use_errno=True)
-rename = library.renameat2
-rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
-                   ctypes.c_char_p, ctypes.c_uint]
-rename.restype = ctypes.c_int
-if rename(-100, os.fsencode(sys.argv[1]), -100, os.fsencode(sys.argv[2]), 2):
-    error = ctypes.get_errno()
+rename = getattr(library, "renameat2", None)
+error = errno.ENOSYS
+if rename is not None:
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
+                       ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    error = 0
+    if rename(-100, os.fsencode(sys.argv[1]), -100, os.fsencode(sys.argv[2]), 2):
+        error = ctypes.get_errno()
+if error in (errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP) and not sys.platform.startswith("linux"):
+    # FreeBSD has no RENAME_EXCHANGE; the installed checkout is never replaced non-atomically.
+    print(f"cannot replace {sys.argv[2]} atomically: this host has no atomic directory "
+          "exchange (RENAME_EXCHANGE; FreeBSD has none), and an installed checkout is never "
+          "replaced non-atomically. Nothing was changed.\n"
+          "To update it, move the installed checkout aside, then run the same install again:\n"
+          f"  mv {shlex.quote(sys.argv[2])} {shlex.quote(sys.argv[2] + '.set-aside')}\n"
+          "The old checkout is kept, not deleted.", file=sys.stderr)
+    raise SystemExit(1)
+if error:
     raise OSError(error, os.strerror(error))
 EXCHANGE
   )
@@ -223,7 +244,7 @@ EXCHANGE
 if git -C "$nvr_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   checkout_root="$(git -C "$nvr_dir" rev-parse --show-toplevel 2>/dev/null)" \
     || die "could not resolve the kilix-nvr checkout root"
-  checkout_root="$(realpath -m -- "$checkout_root")"
+  checkout_root="$(kilix_realpath_m "$checkout_root")"
   [ "$checkout_root" = "$nvr_dir" ] \
     || die "$nvr_dir is nested inside a different Git checkout: $checkout_root"
   if [ -n "${_detector_carrier_tmp:-}" ]; then

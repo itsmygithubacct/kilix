@@ -135,6 +135,8 @@ class ReleaseBuildDepsAptTests(unittest.TestCase):
             result.stderr)
         self.assertNotIn("libssl-dev", result.stderr)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         "the release package closure is Debian's (apt/dpkg)")
     def test_libssl_dev_installed_for_amd64_and_i386_counts(self):
         """libssl-dev:amd64 and libssl-dev:i386 are one installed package.
 

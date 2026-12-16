@@ -244,6 +244,18 @@ class RecoveryLifetimeTests(unittest.TestCase):
         return eventually(lambda: next((item for item in self.listing()
                                         if item['id'] == name and not item['attached']), None))
 
+    def test_managed_child_inherits_the_broker_that_owns_its_pty(self):
+        # An unrelated parent terminal must not supply the new broker's identity.
+        env = dict(self.env, KITTY_PTY_BROKER_EXECUTABLE='/unused/outer-broker',
+                   KITTY_PTY_BROKER_RUNTIME='/unused/outer-runtime', KITTY_PTY_BROKER_SESSION='outer')
+        check = ('import json, os; print("BROKER:" + json.dumps(['
+                 'os.environ.get("KITTY_PTY_BROKER_" + key) '
+                 'for key in ("EXECUTABLE", "RUNTIME", "SESSION")]))')
+        client = self.frontend('new', 'work', '--', sys.executable, '-IB', '-c', check, env=env)
+        self.assertEqual(client.wait(), 0, client.output)
+        expected = [str(self.binary), str(self.runtime), 'work']
+        self.assertIn(b'BROKER:' + json.dumps(expected).encode(), client.output)
+
     def program(self):
         script = self.root / 'child.py'
         script.write_text('''import json, os, pathlib, select, subprocess, sys, time, tty, uuid

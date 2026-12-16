@@ -38,7 +38,9 @@ The tracked `skills/` files travel with the full source clone, Git source archiv
 and normal source update. The Kitty fallback binary download is separate;
 it is not a Kilix source installation. `kilix agent-control` dispatches to the
 bundled control helper and the new source-only commands work before submodule
-or terminal-engine initialization.
+or terminal-engine initialization. Delivery evidence levels, Grok ghosts,
+tmux targets and log confirmation are described in
+[agent-control evidence](agent-control-evidence.md).
 
 ## Claudex and rollout logs
 

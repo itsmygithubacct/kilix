@@ -35,8 +35,8 @@ def request(operation="pane.open", operation_id="open-1"):
 
 
 class ActionsTests(unittest.TestCase):
-    def test_capabilities_advertise_codex_and_claude_delivery(self):
-        self.assertEqual(actions.capabilities()['delivery_agents'], ['codex', 'claude'])
+    def test_capabilities_advertise_codex_claude_and_grok_delivery(self):
+        self.assertEqual(actions.capabilities()['delivery_agents'], ['codex', 'claude', 'grok'])
         self.assertIn('finish_staged_message_id',
                       actions.capabilities()['operations']['agent.deliver']['optional'])
         self.assertIn('previous_completed_suggestion_id',

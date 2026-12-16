@@ -358,9 +358,11 @@ def execute(client, request):
         target = client.resolve(args.pane, args.expect_broker, input_target=True)
         agent = control.describe(target)["agent"]
         if agent not in DELIVERY_AGENTS:
-            raise control.ControlError("verified delivery supports foreground Codex or Claude only")
+            raise control.ControlError("verified delivery supports foreground Codex, Claude or Grok only")
         if agent == "claude" and args.mode == "defer":
             raise control.ControlError("Claude delivery supports steer only; Tab changes permission mode")
+        if agent == "grok" and args.mode == "defer":
+            raise control.ControlError("Grok delivery supports steer only; Tab would accept a ghost suggestion")
         screen = composer(client.run(["get-text", "--match", f"env:KITTY_PTY_BROKER_SESSION={args.expect_broker}",
                                       "--extent", "screen", "--ansi"]), agent)
         client.verify()
@@ -389,11 +391,20 @@ def finish(request, result):
         out["pane_created_verified"] = True
         out["evidence"] = {"pane": {key: pane[key] for key in ("pane_id", "broker", "tab_id", "os_window_id")},
                            "prompt_passed": result.get("prompt_passed", False)}
-    elif status in ("submitted", "deferred"):
-        out["delivery_verified"] = bool(result.get("delivery_verified"))
-        if not out["delivery_verified"]:
-            out["status"] = "uncertain"
-        out["evidence"] = {"verification": result.get("verification"), "verified_at": result.get("verified_at")}
+    elif status in ("submitted", "deferred", "confirmed", "queued"):
+        evidence = {"verification": result.get("verification"), "verified_at": result.get("verified_at")}
+        if status == "queued":
+            out["delivery_verified"] = False
+            evidence["level"] = "queued"
+        else:
+            out["delivery_verified"] = bool(result.get("delivery_verified"))
+            if not out["delivery_verified"]:
+                out["status"] = "uncertain"
+            elif status == "confirmed":
+                evidence["level"] = "log"
+            elif result.get("evidence_level"):
+                evidence["level"] = "screen"
+        out["evidence"] = evidence
     if request["operation"] == "agent.launch" and status in ("created", "planned"):
         params = request["params"]
         out.setdefault("evidence", {})["requested"] = {
@@ -418,14 +429,15 @@ def validate_record(record, operation_id):
     identity(saved["target"])
     if (saved["schema"] != SCHEMA or saved["operation_id"] != operation_id or
             saved["operation"] not in ("pane.open", "agent.launch", "agent.deliver") or
-            saved["status"] not in ("created", "submitted", "deferred", "blocked", "uncertain") or
+            saved["status"] not in ("created", "submitted", "deferred", "confirmed", "queued",
+                                    "blocked", "uncertain") or
             any(type(saved[key]) is not bool for key in receipt({}) if key.endswith("verified") or key in ("dry_run", "duplicate")) or
             saved["dry_run"] or saved["acknowledgment_verified"] or saved["completion_verified"] or
             saved["agent_startup_verified"] or
             saved["pane_created_verified"] != (saved["status"] == "created") or
-            saved["delivery_verified"] != (saved["status"] in ("submitted", "deferred")) or
+            saved["delivery_verified"] != (saved["status"] in ("submitted", "deferred", "confirmed")) or
             (saved["status"] == "created" and (not saved["pane_created_verified"] or not isinstance(saved.get("evidence"), dict))) or
-            (saved["status"] in ("submitted", "deferred") and not saved["delivery_verified"]) or
+            (saved["status"] in ("submitted", "deferred", "confirmed") and not saved["delivery_verified"]) or
             ("error" in saved and (not isinstance(saved["error"], str) or len(saved["error"]) > 240)) or
             len(json.dumps(saved).encode()) > 2048):
         raise control.ControlError("invalid stored action receipt")
@@ -447,10 +459,19 @@ def validate_record(record, operation_id):
         if (type(evidence["prompt_passed"]) is not bool or
                 any(type(pane[key]) is not int or pane[key] <= 0 for key in ("tab_id", "os_window_id"))):
             raise control.ControlError("invalid created pane evidence")
-    if saved["status"] in ("submitted", "deferred"):
+    if saved["status"] in ("submitted", "deferred", "confirmed", "queued"):
         evidence = saved.get("evidence")
-        fields(evidence, ("verification", "verified_at"), label="delivery evidence")
-        if (evidence["verification"] not in tuple(agent + "-screen-v1" for agent in DELIVERY_AGENTS) or
+        fields(evidence, ("verification", "verified_at"), ("level",), label="delivery evidence")
+        level = evidence.get("level")
+        if saved["status"] == "confirmed":
+            expected_level = "log"
+        elif saved["status"] == "queued":
+            expected_level = "queued"
+        else:
+            expected_level = None
+        if ((expected_level is None and level not in (None, "screen")) or
+                (expected_level is not None and level != expected_level) or
+                evidence["verification"] not in tuple(agent + "-screen-v1" for agent in DELIVERY_AGENTS) or
                 type(evidence["verified_at"]) not in (int, float) or not math.isfinite(evidence["verified_at"])):
             raise control.ControlError("invalid delivery evidence")
 

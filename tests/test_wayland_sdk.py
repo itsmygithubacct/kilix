@@ -13,6 +13,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "config"))
 from kilix_sdk import privilege, wayland
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _env_support import SYSTEM_PATH  # noqa: E402
 
 
 class PrivilegeTests(unittest.TestCase):
@@ -159,7 +161,7 @@ class WaylandTests(unittest.TestCase):
         daemon = subprocess.Popen(
             ["dbus-daemon", "--session", "--nofork", "--nopidfile", "--address=" + address],
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-            env={"PATH": "/usr/bin:/bin", "HOME": self.temp.name},
+            env={"PATH": SYSTEM_PATH, "HOME": self.temp.name},
         )
         try:
             deadline = time.monotonic() + 5
@@ -174,7 +176,7 @@ class WaylandTests(unittest.TestCase):
             )
             baseline = None
             for supplied in (None, "", address):
-                env = {"PATH": "/usr/bin:/bin", "HOME": self.temp.name,
+                env = {"PATH": SYSTEM_PATH, "HOME": self.temp.name,
                        "XDG_RUNTIME_DIR": str(runtime), "KILIX_SESSION_HOME": self.temp.name}
                 if supplied is not None:
                     env["DBUS_SESSION_BUS_ADDRESS"] = supplied

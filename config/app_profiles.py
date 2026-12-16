@@ -14,6 +14,16 @@ import re
 import shutil
 import stat
 import tempfile
+try:
+    from kilix_sdk import hostproc
+except ImportError:
+    # Loaded by file path (tests, standalone tools) without its package on
+    # sys.path: hostproc needs only the standard library, so load it the same way.
+    import importlib.util as _hostproc_util
+    _hostproc_spec = _hostproc_util.spec_from_file_location(
+        "kilix_sdk_hostproc", os.path.join(os.path.dirname(os.path.abspath(__file__)), "kilix_sdk", "hostproc.py"))
+    hostproc = _hostproc_util.module_from_spec(_hostproc_spec)
+    _hostproc_spec.loader.exec_module(hostproc)
 
 
 CHROMIUM_COMMANDS = {
@@ -45,12 +55,8 @@ def _require_private_directory(path: str, label: str) -> None:
 
 def _process_start(pid: int) -> int | None:
     try:
-        # /proc/PID/stat starts at field 3 after the final ') '; starttime is
-        # field 22. Splitting there remains correct when the command has spaces.
-        with open(f"/proc/{pid}/stat", encoding="ascii") as handle:
-            fields = handle.read().rsplit(") ", 1)[1].split()
-        return int(fields[19])
-    except (IndexError, OSError, OverflowError, ValueError):
+        return hostproc.start_ticks(pid)
+    except (OverflowError, ValueError):
         return None
 
 

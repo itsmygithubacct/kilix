@@ -30,9 +30,12 @@ class EffortActionsTests(unittest.TestCase):
                     result = self.dispatch(value)
                 self.assertEqual(result["status"], "created")
                 launch = [args for args, _ in self.client.calls if args[0] == "launch" and "--help" not in args][-1]
+                # The coding launch wrapper is Linux-only (coding_launch.wrapper); elsewhere the
+                # agent command is launched as it is.
+                wrapped = [sys.executable, str(Path(actions.__file__).with_name("coding_launch.py")),
+                           "codex", "0", "--"] if sys.platform.startswith("linux") else []
                 self.assertEqual(launch[launch.index("--") + 1:],
-                    [sys.executable, str(Path(actions.__file__).with_name("coding_launch.py")),
-                     "codex", "0", "--", "/bin/codex", "--no-daemon", "--model", model, "-c", f'model_reasoning_effort="{effort}"'])
+                    wrapped + ["/bin/codex", "--no-daemon", "--model", model, "-c", f'model_reasoning_effort="{effort}"'])
                 self.assertEqual(result["evidence"]["requested"],
                     {"agent": "codex", "model": model, "reasoning_effort": effort})
                 self.assertFalse(result["agent_startup_verified"])

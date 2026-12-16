@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from _env_support import SYSTEM_PATH  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,7 +29,7 @@ with open(os.environ['ARGV_LOG'], 'w') as target:
 sys.exit(int(os.environ.get('REMOTE_RC', '0')))
 ''')
         (engine / 'kitten').chmod(0o755)
-        self.env = {'HOME': str(self.home), 'PATH': '/usr/bin:/bin',
+        self.env = {'HOME': str(self.home), 'PATH': SYSTEM_PATH,
                     'TERM': 'xterm-kitty', 'TMPDIR': str(self.home),
                     'KITTY_WINDOW_ID': '7', 'KITTY_LISTEN_ON': 'unix:fixture',
                     'ARGV_LOG': str(self.log)}

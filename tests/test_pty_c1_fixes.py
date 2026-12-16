@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "config"))
 from test_pty_cli import LAUNCHER, PtyCliCase, gone_hook, status_json  # noqa: E402
 import kilix_pty_request as module  # noqa: E402
+from _env_support import SYSTEM_PATH  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = "kilix.pty.request/v1"
@@ -283,7 +284,7 @@ class FirstLaunchRaceTests(unittest.TestCase):
             result = subprocess.run(
                 ["bash", "-c", "set -euo pipefail\n" + functions
                  + f'\n_kilix_refresh_managed_link "{target}" "/srv/kilix/config/kitty.conf"\necho done'],
-                env={"PATH": f"{bin_dir}:/usr/bin:/bin"}, capture_output=True, text=True, timeout=30)
+                env={"PATH": f"{bin_dir}:{SYSTEM_PATH}"}, capture_output=True, text=True, timeout=30)
             self.assertEqual((result.returncode, result.stdout.strip()), (0, "done"), result.stderr)
             self.assertTrue(target.is_symlink())
 
@@ -296,7 +297,7 @@ class FirstLaunchRaceTests(unittest.TestCase):
             result = subprocess.run(
                 ["bash", "-c", "set -euo pipefail\n" + functions
                  + f'\n_kilix_refresh_managed_link "{missing}" "/srv/x"\necho done'],
-                env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=30)
+                env={"PATH": SYSTEM_PATH}, capture_output=True, text=True, timeout=30)
             self.assertNotEqual(result.returncode, 0)
             self.assertNotIn("done", result.stdout)
             time.sleep(0)

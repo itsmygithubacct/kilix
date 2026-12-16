@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _env_support import sandbox_env
+from _env_support import SYSTEM_PATH, sandbox_env
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,10 +30,12 @@ class HelpLauncherTests(unittest.TestCase):
             "import json,os,sys\nprint(json.dumps({'argv':sys.argv[1:],"
             "'sizer':os.environ.get('PLEBIAN_MODEL_SIZER')}))\n")
         installer = self.host / 'scripts/install-kilix-tts-sizer.sh'
-        installer.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$HELP_TEST_LOG"\nprintf /bin/true\n')
+        # Any executable stands in for the sizer: true(1) is /bin/true on Debian, /usr/bin/true on FreeBSD.
+        true = shutil.which('true', path=SYSTEM_PATH)
+        installer.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$HELP_TEST_LOG"\nprintf ' + true + '\n')
         installer.chmod(0o700)
         self.log = root / 'installer.log'
-        self.env = sandbox_env(HOME=str(root / 'home'), PATH='/usr/bin:/bin',
+        self.env = sandbox_env(HOME=str(root / 'home'), PATH=SYSTEM_PATH,
                                KILIX_STORAGE_HOME=str(root / 'storage'), HELP_TEST_LOG=str(self.log))
         self.env.pop('PLEBIAN_MODEL_SIZER', None)
 

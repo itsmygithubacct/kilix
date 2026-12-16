@@ -18,6 +18,16 @@ import subprocess
 import sys
 import tempfile
 import traceback
+try:
+    from kilix_sdk import hostproc
+except ImportError:
+    # Loaded by file path (tests, standalone tools) without its package on
+    # sys.path: hostproc needs only the standard library, so load it the same way.
+    import importlib.util as _hostproc_util
+    _hostproc_spec = _hostproc_util.spec_from_file_location(
+        "kilix_sdk_hostproc", os.path.join(os.path.dirname(os.path.abspath(__file__)), "kilix_sdk", "hostproc.py"))
+    hostproc = _hostproc_util.module_from_spec(_hostproc_spec)
+    _hostproc_spec.loader.exec_module(hostproc)
 
 SCHEMA = 'kilix.model-wizard/v1'
 # Presentation policy only. Identities and sizes must exist in the selected catalog.
@@ -861,8 +871,8 @@ def main(argv=None):
                       'voice': saved.get('voice', '')}
         elif args.command in ('answer', 'finish'):
             if args.result:
-                stat = Path(f'/proc/{os.getpid()}/stat').read_text().rpartition(')')[2].split()
-                atomic_json(args.result.with_name('worker.json'), {'pid': os.getpid(), 'start': stat[19]})
+                atomic_json(args.result.with_name('worker.json'),
+                            {'pid': os.getpid(), 'start': hostproc.start_token(os.getpid())})
             if args.command == 'finish' and not sys.stdin.isatty():
                 raise ValueError('Accept models from a terminal so licence and microphone prompts can be answered.')
             if args.command == 'finish':

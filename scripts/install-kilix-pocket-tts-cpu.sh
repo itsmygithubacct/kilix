@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Install the locked Pocket TTS Python runtime only after explicit selection.
 set -euo pipefail
+# Locate portable.sh without dirname(1): callers may run this on a bare PATH.
+case "${BASH_SOURCE[0]}" in */*) . "${BASH_SOURCE[0]%/*}/portable.sh" ;; *) . ./portable.sh ;; esac
 umask 077
 
 KILIX_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -43,7 +45,7 @@ mkdir -p -- "$root/generations" "$root/tmp"
 [ ! -e "$current" ] || [ -L "$current" ] \
   || fail 'the managed Pocket current path is not a symlink'
 exec 9<"$root"
-flock 9
+kilix_lock_fd 9
 if [ -L "$current" ]; then
   previous="$(readlink -- "$current")"
   case "$previous" in "$root/generations/"*) ;; \
@@ -66,6 +68,6 @@ TMPDIR="$root/tmp" UV_PROJECT_ENVIRONMENT="$generation" \
 printf '%s\n' "$digest" >"$generation/.kilix-verified"
 link="$root/.current-$$"
 ln -s -- "$generation" "$link"
-mv -fT -- "$link" "$current" || fail 'could not publish the Pocket CPU runtime'
+kilix_mv_onto -f "$link" "$current" || fail 'could not publish the Pocket CPU runtime'
 printf 'kilix pocket cpu: runtime ready; model installation still requires first-use acceptance\n' >&2
 printf '%s\n' "$current/bin/python"

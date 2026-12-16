@@ -5,6 +5,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import sys
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from _env_support import SYSTEM_PATH  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -43,7 +46,7 @@ class RalphFacadeTests(unittest.TestCase):
     def test_help_is_read_only_and_loop_is_bounded(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
-            env = {"PATH": "/usr/bin:/bin", "HOME": tmp, "TMPDIR": "/tmp",
+            env = {"PATH": SYSTEM_PATH, "HOME": tmp, "TMPDIR": "/tmp",
                    "XDG_STATE_HOME": str(home / "state")}
             def command(*args, expected=0):
                 result = subprocess.run([str(ROOT / "kilix"), "ralph", *args],

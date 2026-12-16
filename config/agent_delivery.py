@@ -1,7 +1,10 @@
 """Bounded coding-agent delivery with durable, at-most-once input attempts.
 
 Screen evidence establishes submission, not acknowledgment or task completion.
-Unknown layouts and uncertain attempts require inspection, never blind resend.
+A matching agent log is stronger and is reported as confirmed. Unknown layouts
+and uncertain attempts require inspection, never blind resend. Evidence levels
+are staged, submitted (screen), confirmed (agent log), queued and uncertain;
+see docs/agent-control-evidence.md.
 """
 from contextlib import contextmanager
 import fcntl
@@ -25,7 +28,10 @@ OSC = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 MODEL = re.compile(r"^  (?:GPT-|gpt-|codex|o[1-9])[\w.-]*\b.*[·•]")
 CODEX_QUEUE_FOOTER = re.compile(r"  tab to queue message +(?:100|[0-9]{1,2})% context left *")
 MAX_WIRE = 900
-DELIVERY_AGENTS = ("codex", "claude")
+DELIVERY_AGENTS = ("codex", "claude", "grok")
+PASTE_TOKEN = re.compile(r"\[Pasted text #\d+\]\Z")
+QUEUED_PHRASE = "Press up to edit queued messages"
+GROK_GHOST = (88, 88, 88)
 _SHELL_COUNT = r"(?:1 shell|(?:[2-9]|[1-9][0-9]+) shells)"
 _MONITOR_COUNT = r"(?:1 monitor|(?:[2-9]|[1-9][0-9]+) monitors)"
 _COUNT = r"(?:" + _SHELL_COUNT + r"(?:, " + _MONITOR_COUNT + r")?|" + _MONITOR_COUNT + r")"
@@ -122,10 +128,20 @@ def framed_wire_text(rows, *, prompt_gap=" "):
     return rows[0][len(prompt_gap):] + "".join(row[2:] for row in rows[1:])
 
 
+def _color_channel(token):
+    try:
+        value = int(token)
+    except ValueError:
+        return None
+    if 0 <= value <= 255:
+        return value
+    return None
+
+
 def styled_lines(screen):
-    """Retain SGR faint/bold: a typed placeholder is NOT an empty composer."""
+    """Retain SGR faint/bold. Italic truecolor grey 88,88,88 is a ghost, not typed text."""
     screen = OSC.sub("", screen)
-    lines, row, faint, bold, pos = [], [], False, False, 0
+    lines, row, faint, bold, italic, fg, pos = [], [], False, False, False, None, 0
     while pos < len(screen):
         match = SGR.match(screen, pos)
         if match:
@@ -134,16 +150,32 @@ def styled_lines(screen):
             while i < len(codes):
                 code = codes[i]
                 if code in ("38", "48", "58") and i + 1 < len(codes):
+                    kind = codes[i + 1]
+                    if code == "38" and kind == "2" and i + 4 < len(codes):
+                        channels = tuple(_color_channel(codes[i + offset]) for offset in (2, 3, 4))
+                        fg = channels if None not in channels else None
                     # Skip semicolon-form indexed/truecolor components.
-                    i += 2 if codes[i + 1] == "5" else 4 if codes[i + 1] == "2" else 1
+                    i += 2 if kind == "5" else 4 if kind == "2" else 1
+                elif code.startswith("38:2:"):
+                    parts = code.split(":")
+                    if len(parts) >= 5:
+                        channels = tuple(_color_channel(part) for part in parts[2:5])
+                        fg = channels if None not in channels else None
                 elif code == "0":
-                    faint = bold = False
+                    faint = bold = italic = False
+                    fg = None
                 elif code == "1":
                     bold = True
                 elif code == "2":
                     faint = True
+                elif code == "3":
+                    italic = True
                 elif code == "22":
                     faint = bold = False
+                elif code == "23":
+                    italic = False
+                elif code == "39":
+                    fg = None
                 i += 1
             pos = match.end()
             continue
@@ -156,10 +188,41 @@ def styled_lines(screen):
         elif char == "\x1b" or (ord(char) < 32 and char != "\t"):
             raise ScreenError("unsupported terminal screen encoding")
         else:
-            row.append((char, faint, bold))
+            ghost = italic and not bold and fg == GROK_GHOST
+            row.append((char, faint or ghost, bold))
         pos += 1
     lines.append(row)
     return lines
+
+
+def typed_text(screen):
+    """Characters established as typed. A faint or ghost suggestion contributes nothing."""
+    if not isinstance(screen, dict) or screen.get("empty"):
+        return ""
+    wire = screen.get("wire_text")
+    return wire if isinstance(wire, str) else ""
+
+
+def paste_token(screen):
+    """Claude's collapsed long-paste label. The body is not on screen."""
+    return bool(PASTE_TOKEN.fullmatch((screen.get("text") or "").strip()))
+
+
+def queued_phrase(screen):
+    return QUEUED_PHRASE in (screen.get("screen") or "")
+
+
+def plain_screen(raw):
+    return SGR.sub("", OSC.sub("", raw))
+
+
+def dialog_open(raw):
+    """A numbered agent dialog waiting for its option key."""
+    tail = "\n".join(plain_screen(raw).splitlines()[-24:])
+    if "Enter to select" not in tail:
+        return None
+    options = re.findall(r"(?m)^\s*(?:❯\s*)?(\d+)\.\s+\S", tail)
+    return options or None
 
 
 def claude_composer(screen):
@@ -217,10 +280,87 @@ def claude_composer(screen):
             "history": "\n".join(text[:top]), "screen": "\n".join(text)}
 
 
+def _grok_border(cells, *, left):
+    """Drop a box-drawing │ and the padding that belongs to the frame."""
+    cells = list(cells)
+    if left and cells and cells[0][0] == "│":
+        cells = cells[1:]
+        if cells and cells[0][0] in (" ", "\N{NO-BREAK SPACE}"):
+            cells = cells[1:]
+    end = len(cells)
+    while end and cells[end - 1][0] in (" ", "\N{NO-BREAK SPACE}"):
+        end -= 1
+    if end and cells[end - 1][0] == "│":
+        del cells[end - 1:]
+        while cells and cells[-1][0] in (" ", "\N{NO-BREAK SPACE}"):
+            cells.pop()
+    return cells
+
+
+def _grok_wire(cells):
+    """Typed cells only. A trailing italic-grey ghost is not part of the wire."""
+    visible = [(index, char, faint) for index, (char, faint, _) in enumerate(cells)
+               if not char.isspace()]
+    if not visible:
+        return True, None, None
+    if all(faint for _, _, faint in visible):
+        ghost = "".join(char for char, _, _ in cells).strip()
+        return True, None, ghost or None
+    real = [index for index, (char, faint, _) in enumerate(cells) if not faint]
+    if not real:
+        return True, None, None
+    ghost_indexes = [index for index, char, faint in visible if faint]
+    if any(index < real[-1] for index in ghost_indexes):
+        return False, None, None
+    return False, "".join(char for char, _, _ in cells[:real[-1] + 1]), None
+
+
+def grok_composer(screen):
+    """Recognize Grok's box, spinner and ghost suggestion.
+
+    A ghost is italic truecolor grey 88,88,88, often with a footer that offers
+    Tab or Right to accept it. That text is not a draft: type over it, never
+    accept it, and never submit while it is the only composer text.
+    """
+    rows = styled_lines(screen)
+    text = ["".join(char for char, _, _ in row) for row in rows]
+    tops = [index for index, line in enumerate(text) if "╭" in line]
+    if not tops:
+        raise ScreenError("Grok composer frame is not visible; inspect the target")
+    top = tops[-1]
+    bottoms = [index for index in range(top + 1, len(text))
+               if "╰" in text[index] and "Grok" in text[index] and "·" in text[index]]
+    if len(bottoms) != 1:
+        raise ScreenError("unrecognized Grok footer; inspect the target")
+    bottom = bottoms[0]
+    prompts = [index for index in range(top + 1, bottom) if "❯" in text[index]]
+    if len(prompts) != 1:
+        raise ScreenError("unrecognized Grok composer layout")
+    start = prompts[0]
+    marker = next(index for index, (char, _, _) in enumerate(rows[start]) if char == "❯")
+    cells = list(rows[start][marker + 1:])
+    if cells and cells[0][0] in (" ", "\N{NO-BREAK SPACE}"):
+        cells = cells[1:]
+    # The live frame pads the prompt and closes it with a right-hand │.
+    # That border is not typed text. Continuation rows also carry the sides.
+    cells = _grok_border(cells, left=False)
+    for row in rows[start + 1:bottom]:
+        cells.extend(_grok_border(list(row), left=True))
+    empty, wire, ghost = _grok_wire(cells)
+    busy = any("[stop]" in line for line in text[:top])
+    hint = any("accept suggestion" in line for line in text[bottom + 1:])
+    return {"empty": empty, "text": "" if empty or wire is None else wire,
+            "wire_text": wire, "faint_wire_text": ghost,
+            "history": "\n".join(text[:top]), "screen": "\n".join(text),
+            "busy": busy, "ghost": bool(ghost) or hint}
+
+
 def composer(screen, agent="codex"):
     """Parse a supported client layout; do not infer readiness from silence."""
     if agent == "claude":
         return claude_composer(screen)
+    if agent == "grok":
+        return grok_composer(screen)
     if agent != "codex":
         raise ScreenError("unsupported delivery agent")
     rows = styled_lines(screen)
@@ -338,10 +478,10 @@ def unique_object(pairs):
 def validate_record(record, message_id):
     """Reject incomplete or extended state before it can authorize a key."""
     phase = record.get("phase")
-    if phase not in ("pasting", "submitting", "submitted", "deferred"):
+    if phase not in ("pasting", "submitting", "submitted", "deferred", "confirmed", "queued"):
         raise ControlError("invalid delivery receipt phase")
     expected = {"digest", "phase", "message_id", "verification", "process_identity"}
-    if phase in ("submitted", "deferred"):
+    if phase in ("submitted", "deferred", "confirmed", "queued"):
         expected.add("verified_at")
     if set(record) != expected:
         raise ControlError("invalid delivery receipt fields")
@@ -353,16 +493,23 @@ def validate_record(record, message_id):
     if (record["message_id"] != message_id or
             record["verification"] not in tuple(agent + "-screen-v1" for agent in DELIVERY_AGENTS)):
         raise ControlError("invalid delivery receipt identity")
-    if phase in ("submitted", "deferred"):
+    if phase in ("submitted", "deferred", "confirmed", "queued"):
         verified_at = record["verified_at"]
         if (type(verified_at) not in (int, float) or not math.isfinite(verified_at)):
             raise ControlError("invalid delivery receipt verification time")
 
 
+def evidence_level(phase):
+    return {"pasting": "staged", "submitting": "uncertain", "submitted": "screen",
+            "deferred": "screen", "confirmed": "log", "queued": "queued"}.get(phase)
+
+
 @contextmanager
-def ledger(client, args, *, create=True):
+def ledger(client, args, *, create=True, kind="agent-delivery"):
+    if kind not in ("agent-delivery", "agent-dialog"):
+        raise ControlError("invalid delivery ledger")
     root = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    path = root / "kilix/agent-delivery"
+    path = root / "kilix" / kind
     # The socket is public connection metadata. Password paths/contents are not stored.
     socket = client.command[client.command.index("--to") + 1]
     target = hashlib.sha256((socket + "\0" + args.expect_broker).encode()).hexdigest()
@@ -438,11 +585,13 @@ def deliver(client, args):
             pane = client.resolve(args.pane, args.expect_broker, input_target=True)
             agent = describe(pane)["agent"]
             if agent not in DELIVERY_AGENTS:
-                raise ControlError("verified delivery supports foreground Codex or Claude only")
+                raise ControlError("verified delivery supports foreground Codex, Claude or Grok only")
             if previous_suggestion_id is not None and agent != "claude":
                 raise ControlError("completed-suggestion authorization is Claude-only")
             if agent == "claude" and args.mode == "defer":
                 raise ControlError("Claude delivery supports steer only; Tab changes permission mode")
+            if agent == "grok" and args.mode == "defer":
+                raise ControlError("Grok delivery supports steer only; Tab would accept a ghost suggestion")
             receipt["verification"] = agent + "-screen-v1"
             processes = pane.get("foreground_processes") or []
             return [(p.get("pid"), p.get("cmdline")) for p in processes]
@@ -454,6 +603,8 @@ def deliver(client, args):
                               "--extent", "screen", "--ansi"])
             if target() != identity:
                 raise ControlError("foreground process changed during screen read")
+            if dialog_open(raw):
+                raise ControlError("agent dialog is open; answer it with its option key; no message sent")
             pane = client.resolve(args.pane, args.expect_broker, input_target=True)
             return composer(raw, describe(pane)["agent"])
 
@@ -501,6 +652,46 @@ def deliver(client, args):
                 found = found and "Queued follow-up" in screen["history"]
             return found
 
+        def log_has(identity):
+            pid = identity[0][0] if identity and identity[0] else None
+            if type(pid) is not int or pid <= 0:
+                return False
+            try:
+                from agent_log import confirms
+            except ImportError:
+                return False
+            try:
+                return bool(confirms(receipt["verification"].split("-", 1)[0], pid, marker))
+            except (OSError, ValueError, TypeError):
+                return False
+
+        def settle(identity, screen, *, collapsed):
+            """Screen submission, log confirmation, or a Claude queue. Never a resend."""
+            # The message in history is the evidence, even when a queue phrase
+            # is still on the screen. A phrase with an empty composer and no
+            # marker is a queue. A phrase with the draft still in the composer
+            # is not a result.
+            proved = submitted(screen)
+            if proved or collapsed:
+                if log_has(identity):
+                    return "confirmed"
+                if proved:
+                    return "submitted"
+                return None
+            if queued_phrase(screen) and screen.get("empty"):
+                return "queued"
+            return None
+
+        collapsed = {"value": False}
+
+        def staged(screen):
+            exact = composer_matches(screen, wire)
+            token = (receipt["verification"] in ("claude-screen-v1", "grok-screen-v1")
+                     and paste_token(screen) and not exact)
+            if token:
+                collapsed["value"] = True
+            return exact or token
+
         def poll(identity, predicate, wire=None):
             last = None
             while time.monotonic() < client.deadline:
@@ -526,10 +717,27 @@ def deliver(client, args):
                     record = None  # A collision must not mutate the original receipt.
                     raise ControlError("message ID already belongs to a different payload, pane or mode")
                 receipt["duplicate"] = True
-                if record.get("phase") in ("submitted", "deferred"):
-                    return {**receipt, "status": record["phase"], "delivery_verified": True,
+                if record.get("phase") in ("submitted", "deferred", "confirmed", "queued"):
+                    phase = record["phase"]
+                    # A queued receipt can become confirmed when the log later
+                    # contains the marker. That read sends no key.
+                    if phase == "queued":
+                        try:
+                            identity = target()
+                        except ControlError:
+                            identity = None
+                        if (identity is not None
+                                and record.get("verification") == receipt["verification"]
+                                and record.get("process_identity") == identity_digest(identity)
+                                and log_has(identity)):
+                            record.update(phase="confirmed", verified_at=time.time())
+                            store.write(record)
+                            phase = "confirmed"
+                    return {**receipt, "status": phase,
+                            "delivery_verified": phase != "queued",
                             "verification": record.get("verification", receipt["verification"]),
-                            "verified_at": record["verified_at"]}
+                            "verified_at": record["verified_at"],
+                            "evidence_level": evidence_level(phase)}
                 # Recovery is observation-only even if the previous process died mid-input.
                 identity = target()
                 if record["verification"] != receipt["verification"]:
@@ -537,6 +745,23 @@ def deliver(client, args):
                 if record.get("process_identity") != identity_digest(identity):
                     raise ControlError("foreground process changed since the previous attempt")
                 screen = read_screen(identity)
+                if record.get("phase") == "submitting":
+                    outcome = settle(identity, screen, collapsed=paste_token(screen))
+                    # The paste token may already have left the screen. The log is
+                    # still enough, and it never authorizes another key.
+                    if outcome is None and log_has(identity):
+                        outcome = "confirmed"
+                    if outcome is None:
+                        raise ControlError("previous attempt is unresolved; no text or key was resent")
+                    record.update(phase="confirmed" if outcome == "confirmed" else
+                                  "queued" if outcome == "queued" else
+                                  "submitted" if args.mode == "steer" else "deferred",
+                                  verified_at=time.time())
+                    store.write(record)
+                    verified = record["phase"] != "queued"
+                    return {**receipt, "status": record["phase"], "delivery_verified": verified,
+                            "verified_at": record["verified_at"],
+                            "evidence_level": evidence_level(record["phase"])}
                 if finish_staged and record.get("phase") == "pasting":
                     if normalized(marker) in normalized(screen["history"]):
                         raise ControlError("message ID is already visible in history; no key sent")
@@ -564,7 +789,7 @@ def deliver(client, args):
             else:
                 identity = target()
                 screen = read_screen(identity)
-                if normalized(marker) in normalized(screen["screen"]):
+                if normalized(marker) in normalized(screen["screen"]) or paste_token(screen):
                     raise ControlError("message ID is already visible without a receipt; inspect it")
                 if not screen["empty"]:
                     if previous_suggestion_id is None:
@@ -604,23 +829,42 @@ def deliver(client, args):
                           "process_identity": identity_digest(identity)}
                 store.write(record)
                 send(identity, wire.encode())
-                poll(identity, lambda s: composer_matches(s, wire), wire)
+                poll(identity, staged, wire)
                 # Re-read immediately before the key. A competing sender's input is not cleared.
+                # A ghost that has not been replaced by the typed text must not be submitted.
                 screen = read_screen(identity)
-                if not composer_matches(screen, wire):
+                if not staged(screen):
                     raise ControlError("composer changed before submission; no submit key sent" +
                                        wrap_diagnostic(screen, wire))
                 record["phase"] = "submitting"
                 store.write(record)
                 send(identity, KEYS["enter" if args.mode == "steer" else "tab"])
-                poll(identity, submitted)
+                screen = poll(identity, lambda item: settle(
+                    identity, item, collapsed=collapsed["value"]) is not None)
+                outcome = settle(identity, screen, collapsed=collapsed["value"])
+                if outcome == "queued":
+                    phase = "queued"
+                elif outcome == "confirmed":
+                    phase = "confirmed"
+                else:
+                    phase = "submitted" if args.mode == "steer" else "deferred"
+                record.update(phase=phase, verified_at=time.time())
+                store.write(record)
+                return {**receipt, "status": phase, "delivery_verified": phase != "queued",
+                        "verified_at": record["verified_at"],
+                        "evidence_level": evidence_level(phase)}
             record.update(phase="submitted" if args.mode == "steer" else "deferred",
                           verified_at=time.time())
             store.write(record)
             return {**receipt, "status": record["phase"], "delivery_verified": True,
-                    "verified_at": record["verified_at"]}
+                    "verified_at": record["verified_at"],
+                    "evidence_level": evidence_level(record["phase"])}
     except (ControlError, OSError, ValueError, TypeError, KeyError) as exc:
-        return {**receipt, "status": "uncertain" if record is not None else "blocked",
-                "error": str(exc)[:240], "retry": "reuse the same message ID; never blind-resend"}
+        status = "uncertain" if record is not None else "blocked"
+        result = {**receipt, "status": status,
+                  "error": str(exc)[:240], "retry": "reuse the same message ID; never blind-resend"}
+        if status == "uncertain":
+            result["evidence_level"] = "uncertain"
+        return result
     finally:
         client.deadline = previous_deadline

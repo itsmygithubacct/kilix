@@ -23,6 +23,17 @@ import kilix_pty  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 BUILD_SCRIPT = ROOT / "scripts" / "build-pty-broker.sh"
 MAX = "86400"
+# The build lock tool: flock(1) on Linux; FreeBSD's base lockf(1), which takes whole seconds
+# (portable.sh kilix_lock_fd_wait rounds a decimal up).
+BSD = sys.platform.startswith("freebsd")
+LOCK_TOOL = "lockf" if BSD else "flock"
+
+
+def lock_wait_args(wait):
+    if BSD:
+        whole = int(float(wait))
+        return f"-s -t {whole + (whole < float(wait))} 9"
+    return f"-w {wait} -E 75 9"
 
 #: (setting, what the helper must return for a default of 77)
 RANGE = [
@@ -176,7 +187,7 @@ class BuildLockTests(unittest.TestCase):
         return env
 
     def fake_flock(self, status):
-        shim = self.tmp / "bin" / "flock"
+        shim = self.tmp / "bin" / LOCK_TOOL
         shim.write_text(f'#!/bin/sh\necho "$*" >> "{self.log}"\nexit {status}\n')
         shim.chmod(0o755)
 
@@ -194,7 +205,7 @@ class BuildLockTests(unittest.TestCase):
             with self.subTest(setting=setting[:12]):
                 self.log.unlink(missing_ok=True)
                 self.run_script(setting)
-                self.assertEqual(self.flock_args(), [f"-w {wait} -E 75 9"])
+                self.assertEqual(self.flock_args(), [lock_wait_args(wait)])
 
     def test_n4_unset_and_empty_stay_unbounded_for_a_person_running_the_script(self):
         self.fake_flock(75)
@@ -202,7 +213,7 @@ class BuildLockTests(unittest.TestCase):
             with self.subTest(setting=setting):
                 self.log.unlink(missing_ok=True)
                 self.run_script(setting)
-                self.assertEqual(self.flock_args(), ["9"])
+                self.assertEqual(self.flock_args(), ["-s 9" if BSD else "9"])
 
     def test_n4_contention_and_flock_failures_are_told_apart(self):
         self.fake_flock(75)
@@ -215,7 +226,7 @@ class BuildLockTests(unittest.TestCase):
                 failed = self.run_script("1")
                 self.assertEqual(failed.returncode, 1)
                 self.assertNotIn("another build holds", failed.stderr)
-                self.assertIn(f"could not take the build lock (flock exited {status})", failed.stderr)
+                self.assertIn(f"could not take the build lock ({LOCK_TOOL} exited {status})", failed.stderr)
 
     def test_n4_real_contention_still_gives_up_with_75(self):
         lock = self.tmp / "store" / "build" / "libraries" / "kitty-pty-broker" / ".build.lock"

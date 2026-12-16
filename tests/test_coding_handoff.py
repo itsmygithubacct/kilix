@@ -49,6 +49,8 @@ class ResumeTests(unittest.TestCase):
                'KILIX_AGENT_RUN_DIR': '/old/run', 'TMPDIR': '/old/run/tmp'}
         self.assertEqual(clean_environment(env), {k: env[k] for k in ('HOME', 'CODEX_HOME', 'GPU_TERMINAL_HOME')})
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'coding-pane handoff is Linux-only (coding_launch.wrapper, coding_close.client_registry)')
     def test_capture_and_logs(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {'HOME': temp}):
             name = capture('codex', ['codex', '--yolo', '--', 'secret initial task'], 1)
@@ -63,6 +65,8 @@ class ResumeTests(unittest.TestCase):
                 self.assertEqual(log_identity(provider, log), 'exact')
             self.assertEqual(log_identity('grok', Path(temp)/'exact/events.jsonl'), 'exact')
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'coding launch evidence (coding_launch.identity) reads /proc and the wrapper is Linux-only')
     @unittest.skipUnless(shutil.which('tmux'), 'isolated tmux fixture requires tmux')
     def test_replacement_waits_for_original_exit(self):
         with tempfile.TemporaryDirectory() as temp, \
@@ -99,6 +103,8 @@ class ResumeTests(unittest.TestCase):
                 if old.poll() is None: old.terminate(); old.wait(timeout=5)
                 if receipt: h.tmux_call(h.read_private(receipt),'kill-server')
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'coding launch evidence (coding_launch.identity) reads /proc and the wrapper is Linux-only')
     @unittest.skipUnless(shutil.which('tmux'), 'isolated tmux fixture requires tmux')
     def test_server_loss_and_failed_exec_preserve_recovery(self):
         for lose_server in (True, False):
@@ -135,6 +141,8 @@ class FailureTests(unittest.TestCase):
                 'pane':1,'broker':'fixture','broker_binding':{'session':'fixture','started_millis':123},'processes':[identity(os.getpid())],
                 'cwd':temp,'mode':'close'}
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'coding-pane handoff is Linux-only (coding_launch.wrapper, coding_close.client_registry)')
     def test_cancel_does_not_release_or_resume(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {'HOME':temp}):
             record=self.close_record(temp)
@@ -148,6 +156,8 @@ class FailureTests(unittest.TestCase):
             with self.assertRaises(ValueError): h.commit(receipt)
             self.assertTrue(h.live(identity(os.getpid())))
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'coding-pane handoff is Linux-only (coding_launch.wrapper, coding_close.client_registry)')
     def test_replaced_pid_refuses_arm(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {'HOME':temp}):
             record=self.close_record(temp)
@@ -156,6 +166,8 @@ class FailureTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'changed'):h.release(receipt)
             self.assertFalse((Path(receipt).parent/'release.json').exists())
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'coding-pane handoff is Linux-only (coding_launch.wrapper, coding_close.client_registry)')
     def test_missing_tmux_preserves_original(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {'HOME':temp}), \
                 patch.object(h.shutil,'which',return_value=None):

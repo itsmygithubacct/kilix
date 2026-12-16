@@ -80,16 +80,22 @@ class ForkedCase(StoreCase):
 
         owner = os.fork()
         if owner == 0:
-            self.direct("race", dispatch)
+            try:
+                self.direct("race", dispatch)
+            except BaseException:
+                os._exit(70)  # a child never returns into the parent's test run
             os._exit(0)
         waiter = None
         try:
             self.wait_file(entered)
             waiter = os.fork()
             if waiter == 0:
-                pause(ready, resume)
-                result = self.direct("race", dispatch)
-                (self.tmp / "waiter-result").write_text(json.dumps(result))
+                try:
+                    pause(ready, resume)
+                    result = self.direct("race", dispatch)
+                    (self.tmp / "waiter-result").write_text(json.dumps(result))
+                except BaseException:
+                    os._exit(70)  # a child never returns into the parent's test run
                 os._exit(0)
             if pause is pause_before_flock:
                 self.wait_file(ready)                  # the waiter has opened the lock, not yet locked it
@@ -221,22 +227,28 @@ class WaiterTests(ForkedCase):
 
         owner = os.fork()
         if owner == 0:
-            real = module.Store.write
+            try:
+                real = module.Store.write
 
-            def refusing(self, operation_id, record):
-                if record.get("phase") == "done":
-                    raise OSError(errno.ENOSPC, "injected")
-                return real(self, operation_id, record)
-            module.Store.write = refusing
-            self.direct("stuck", dispatch)
+                def refusing(self, operation_id, record):
+                    if record.get("phase") == "done":
+                        raise OSError(errno.ENOSPC, "injected")
+                    return real(self, operation_id, record)
+                module.Store.write = refusing
+                self.direct("stuck", dispatch)
+            except BaseException:
+                os._exit(70)  # a child never returns into the parent's test run
             os._exit(0)
         waiter = None
         try:
             self.wait_file(entered)
             waiter = os.fork()
             if waiter == 0:
-                result = self.direct("stuck", dispatch)
-                (self.tmp / "waiter-result").write_text(json.dumps(result))
+                try:
+                    result = self.direct("stuck", dispatch)
+                    (self.tmp / "waiter-result").write_text(json.dumps(result))
+                except BaseException:
+                    os._exit(70)  # a child never returns into the parent's test run
                 os._exit(0)
             time.sleep(0.5)                    # the waiter is waiting on the owner's lock
             started = time.monotonic()

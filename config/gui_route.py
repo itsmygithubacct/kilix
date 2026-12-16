@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 from gui_apps import INFRASTRUCTURE, WRAPPERS, SAFE_COMMAND, installed_gui_commands
+from kilix_sdk.hostproc import system_python
 
 OBSERVED = set('google-chrome google-chrome-stable chromium chromium-browser firefox firefox-esr mpv mpvk kilix-amp evince xterm uxterm gparted cheese qemu-system-x86_64 qemu-system-aarch64'.split())
 
@@ -50,7 +51,7 @@ def prepare(parent, kilix):
             real = shutil.which(name)
             if not real:
                 continue
-            argv = ['/usr/bin/python3', '-B', str(Path(__file__).resolve()), 'launch', kilix, os.path.abspath(real)]
+            argv = [system_python(), '-B', str(Path(__file__).resolve()), 'launch', kilix, os.path.abspath(real)]
             entry = destination / name
             entry.write_text('#!/bin/sh\nexec ' + shlex.join(argv) + ' "$@"\n')
             entry.chmod(0o700)

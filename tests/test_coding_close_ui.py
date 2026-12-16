@@ -15,7 +15,20 @@ spec = importlib.util.spec_from_file_location('kitty.coding_close_fixture', SOUR
 ui = importlib.util.module_from_spec(spec); spec.loader.exec_module(ui)
 
 class CloseUITests(unittest.TestCase):
+    # coding-pane handoff is Linux-only (coding_launch.wrapper, coding_close.client_registry)
+    LINUX_ONLY = {
+        'test_detects_four_clients_and_interpreter_paths',
+        'test_registry_is_shared_with_managed_launch',
+        'test_plain_close_needs_no_broker_helper_or_log',
+        'test_nonbroker_transfer_refuses_but_plain_close_remains_available',
+        'test_cancel_and_stale_callback_do_not_prepare_or_close',
+        'test_preparation_receipt_arm_close_commit_order_and_duplicate_click',
+        'test_pi_interpreter_path_is_recognised',
+    }
+
     def setUp(self):
+        if self._testMethodName in self.LINUX_ONLY and not sys.platform.startswith('linux'):
+            self.skipTest('coding-pane handoff is Linux-only (coding_launch.wrapper, coding_close.client_registry)')
         environment = patch.dict(os.environ, {'KILIX_HOME': str(SOURCE.parents[2])})
         environment.start()
         self.addCleanup(environment.stop)

@@ -100,7 +100,8 @@ class PtyCliCase(unittest.TestCase):
         process = subprocess.Popen(
             ["bash", str(LAUNCHER), "pty", *args], env=self.env(**env),
             stdin=slave, stdout=subprocess.PIPE, stderr=slave, text=True)
-        os.close(slave)
+        # The slave stays open here until the output is drained: FreeBSD drops
+        # what is still buffered for the master once the last slave closes.
         try:
             seen = b""
             if answer is not None:
@@ -123,6 +124,7 @@ class PtyCliCase(unittest.TestCase):
             if process.poll() is None:
                 process.kill()
                 process.wait()
+            os.close(slave)
             os.close(master)
         return process.returncode, out, seen.decode(errors="replace")
 
@@ -480,6 +482,8 @@ class PaneTests(PtyCliCase):
         env.update(extra)
         return env
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         "caller broker ancestry is read from Linux /proc (caller_context._ANCESTRY)")
     def test_unowned_caller_broker_claim_is_refused(self):
         kitten = self.kitten()
         result = self.pty("pane", str(self.pane_ids[0]), KILIX_KITTEN=str(kitten),

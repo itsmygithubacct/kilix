@@ -379,7 +379,9 @@ class NativeSessionTests(unittest.TestCase):
         ans = self.read_until(master, b"\nANS:")
         # The program prints the hex of every byte it was given.
         line = ans.split(b"ANS:", 1)[1].split(b"\n", 1)[0]
-        self.assertIn(b"1b5b3f313b323b3463", line)
+        # tmux answers the query itself: ESC[?1;2;4c when built with sixel
+        # (Debian), ESC[?1;2c without (FreeBSD's package). Never the outer ?62.
+        self.assertTrue(b"1b5b3f313b323b3463" in line or b"1b5b3f313b3263" in line, line)
         self.assertNotIn(b"3f3632", line)
         self.read_until(master, b"\033_Gi=1,a=q")
         os.write(master, b"\033_Gi=1;OK\033\\")

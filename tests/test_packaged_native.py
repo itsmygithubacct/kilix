@@ -46,7 +46,8 @@ class Fixture(unittest.TestCase):
         # A Kilix tree with the scripts and no helper source: what a package ships.
         self.tree = self.root / "tree/kilix"
         (self.tree / "scripts").mkdir(parents=True)
-        for name in ("build-pty-broker.sh", "build-state-library.sh", "build-multiplexer.sh"):
+        for name in ("build-pty-broker.sh", "build-state-library.sh", "build-multiplexer.sh",
+                     "portable.sh"):
             shutil.copy2(ROOT / "scripts" / name, self.tree / "scripts" / name)
 
     def env(self, **extra):

@@ -363,6 +363,8 @@ class ApprovalTests(unittest.TestCase):
     def setUp(self):
         self.binding = {"kind": "unlock", "name": "photo\u202e.txt", "size": 5, "sha256": "a" * 64}
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'fingerlock is Linux-only (fprintd, polkit, logind, SO_PEERPIDFD); it refuses elsewhere')
     def test_fresh_approval_names_exact_operation_and_process(self):
         calls = []
         def check(request, alive, timeout):
@@ -385,6 +387,8 @@ class ApprovalTests(unittest.TestCase):
         self.assertGreater(subject["start"], 0)
         self.assertIn("\\u202e", calls[0]["details"]["polkit.message"])
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'fingerlock is Linux-only (fprintd, polkit, logind, SO_PEERPIDFD); it refuses elsewhere')
     def test_cached_denied_missing_agent_cancel_and_error_never_approve(self):
         from fingerlock_core import AccessDenied
         for preflight in (0, 1, 3, 126, 127):
@@ -401,6 +405,8 @@ class ApprovalTests(unittest.TestCase):
     # Timeout and withdrawal cancel the real D-Bus check against a fake polkit
     # on a private bus: test_fingerlock_bus.PolkitCheckTests.
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'fingerlock is Linux-only (fprintd, polkit, logind, SO_PEERPIDFD); it refuses elsewhere')
     def test_kernel_peer_token_notices_original_process_exit(self):
         import fingerlock_agent as agent
         with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as listener:

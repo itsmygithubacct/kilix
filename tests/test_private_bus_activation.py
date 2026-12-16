@@ -187,6 +187,8 @@ class SupervisorActivation(unittest.TestCase):
             p.prepare(timeout)
         return receive
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'private GUI buses are Linux-only (systemd 252+, cgroup v2, pidfd); SupervisedPlatform refuses elsewhere')
     def test_queued_service_waits_for_active_before_handshake(self):
         states = ['inactive', None, 'activating', 'inactive', 'active']
         p, manager = self.fixture(states)

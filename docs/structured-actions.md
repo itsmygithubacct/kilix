@@ -57,7 +57,7 @@ Supported operations:
 | --- | --- |
 | `pane.open` | Launch an explicit argument vector in a new pane or tab. |
 | `agent.launch` | Launch a supported coding client using the existing agent-control policy. |
-| `agent.deliver` | Submit a message through the verified Codex or Claude delivery helper. |
+| `agent.deliver` | Submit a message through the verified Codex, Claude or Grok delivery helper. |
 | `operation.status` | Read an operation's durable receipt without repeating its mutation. |
 
 Each new mutation needs a distinct `operation_id`. Preserve that ID through

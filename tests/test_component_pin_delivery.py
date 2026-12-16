@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -29,6 +30,11 @@ from _env_support import sandbox_env  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
+
+# These installers replace an existing checkout with renameat2(RENAME_EXCHANGE).
+# FreeBSD has none, so there they refuse the update by name and change nothing.
+EXCHANGE_INSTALLERS = {"install-kilix-nvr.sh", "install-kilix-object-detect.sh", "install-yolox.sh"}
+ATOMIC_EXCHANGE = sys.platform.startswith("linux")
 
 # Every installer with the "existing checkout, sibling repository" shape.
 COMPONENTS = (
@@ -67,6 +73,8 @@ def stage_installer(name, prefix, ref, destination):
     assert count == 1, "no %s_DEFAULT_REF line in %s" % (prefix, name)
     destination.write_text(body)
     destination.chmod(0o755)
+    # Installers source the host-portability helpers from beside themselves.
+    shutil.copy2(SCRIPTS / "portable.sh", destination.parent / "portable.sh")
     return destination
 
 
@@ -118,6 +126,13 @@ class ExistingCheckoutTests(unittest.TestCase):
             [str(installer)], capture_output=True, text=True, env=env,
             timeout=300)
 
+    def assert_refused_without_exchange(self, result, checkout, old):
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("never replaced non-atomically", result.stderr)
+        self.assertIn("mv ", result.stderr)
+        self.assertEqual(git("rev-parse", "HEAD", cwd=str(checkout)), old)
+        self.assertEqual(list(checkout.parent.glob(".kilix-update.*")), [])
+
     def _case(self, name, prefix, payload, artifact, ignore, component):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td).resolve()
@@ -126,6 +141,9 @@ class ExistingCheckoutTests(unittest.TestCase):
             installer = stage_installer(name, prefix, new, tmp / name)
 
             forward = self._run(installer, tmp, checkout, origin, prefix)
+            if name in EXCHANGE_INSTALLERS and not ATOMIC_EXCHANGE:
+                self.assert_refused_without_exchange(forward, checkout, old)
+                return
             self.assertEqual(forward.returncode, 0, forward.stderr)
             self.assertEqual(git("rev-parse", "HEAD", cwd=str(checkout)), new)
             self.assertIn("existing checkout advanced", forward.stderr)
@@ -196,6 +214,56 @@ class ExistingCheckoutTests(unittest.TestCase):
                    {"Makefile": makefile}, "build/kilix-nvr",
                    "/build/\n", "kilix-nvr")
 
+    def test_nvr_update_needs_only_the_selected_submodule_commits(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td).resolve()
+            makefile = ("all:\n\tmkdir -p build\n"
+                        "\tcp stream/marker build/kilix-nvr\n"
+                        "\tchmod +x build/kilix-nvr\n")
+            origin, _, _ = self._origin(tmp, {"Makefile": makefile}, "/build/\n")
+            (tmp / "library").mkdir()
+            library, _, _ = self._origin(tmp / "library", {}, "")
+            git("-c", "protocol.file.allow=always", "submodule", "add",
+                "-q", str(library), "stream", cwd=origin)
+            git("commit", "-qm", "installed stream", cwd=origin)
+            old = git("rev-parse", "HEAD", cwd=origin)
+            checkout = self._checkout(tmp, origin, old, "kilix-nvr")
+            git("-c", "protocol.file.allow=always", "submodule", "update",
+                "--init", cwd=checkout)
+
+            # The intermediate pin is unavailable in the library. The
+            # installed revision and the intended replacement both exist.
+            git("update-index", "--cacheinfo", "160000", old, "stream", cwd=origin)
+            git("commit", "-qm", "obsolete pin", cwd=origin)
+            obsolete = git("rev-parse", "HEAD", cwd=origin)
+            (library / "marker").write_text("#!/bin/sh\n# selected\n")
+            git("commit", "-qam", "selected stream", cwd=library)
+            selected = git("rev-parse", "HEAD", cwd=library)
+            git("update-index", "--cacheinfo", "160000", selected, "stream", cwd=origin)
+            git("commit", "-qm", "current pin", cwd=origin)
+            current = git("rev-parse", "HEAD", cwd=origin)
+
+            def update(ref):
+                installer = stage_installer("install-kilix-nvr.sh", "KILIX_NVR",
+                                            ref, tmp / "install")
+                return self._run(installer, tmp, checkout, origin, "KILIX_NVR",
+                                 GIT_ALLOW_PROTOCOL="file")
+
+            result = update(current)
+            if not ATOMIC_EXCHANGE:
+                self.assert_refused_without_exchange(result, checkout, old)
+                return
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(git("rev-parse", "HEAD", cwd=checkout), current)
+            self.assertEqual(git("rev-parse", "HEAD", cwd=checkout / "stream"), selected)
+            binary = checkout / "build/kilix-nvr"
+            self.assertIn("# selected", binary.read_text())
+
+            # A missing commit at the target itself must still stop the update.
+            self.assertNotEqual(update(obsolete).returncode, 0)
+            self.assertEqual(git("rev-parse", "HEAD", cwd=checkout), current)
+            self.assertIn("# selected", binary.read_text())
+
     def test_camera_failed_update_preserves_installed_source_and_binary(self):
         for component, prefix, binary in (
             ("nvr", "KILIX_NVR", "kilix-nvr"),
@@ -244,6 +312,10 @@ class ExistingCheckoutTests(unittest.TestCase):
                 self.assertEqual((checkout / "build" / binary).read_bytes(), before)
                 git("config", "--unset", "core.worktree", cwd=checkout)
                 updated = self._run(installer, tmp, checkout, origin, prefix)
+                if not ATOMIC_EXCHANGE:
+                    self.assert_refused_without_exchange(updated, checkout, old)
+                    self.assertEqual((checkout / "local-data" / "keep").read_text(), "saved")
+                    continue
                 self.assertEqual(updated.returncode, 0, updated.stderr)
                 self.assertEqual(git("rev-parse", "HEAD", cwd=checkout), good)
                 self.assertEqual(git("rev-parse", "local-saved", cwd=checkout), old)

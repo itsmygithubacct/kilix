@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Prepare the exact kilix-rtsp camera viewer selected by this Kilix checkout.
 set -euo pipefail
+# Locate portable.sh without dirname(1): callers may run this on a bare PATH.
+case "${BASH_SOURCE[0]}" in */*) . "${BASH_SOURCE[0]%/*}/portable.sh" ;; *) . ./portable.sh ;; esac
 umask 077
 
 KILIX_HOME="${KILIX_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -58,7 +60,7 @@ case "$KILIX_RTSP_DIR" in
   /*) ;;
   *) die "KILIX_RTSP_DIR must be a normalized absolute path: $KILIX_RTSP_DIR" ;;
 esac
-rtsp_dir="$(realpath -m -- "$KILIX_RTSP_DIR" 2>/dev/null)" \
+rtsp_dir="$(kilix_realpath_m "$KILIX_RTSP_DIR" 2>/dev/null)" \
   || die "could not normalize KILIX_RTSP_DIR=$KILIX_RTSP_DIR"
 [ "$rtsp_dir" = "$KILIX_RTSP_DIR" ] \
   || die "KILIX_RTSP_DIR must be normalized and contain no symlink components: $KILIX_RTSP_DIR"
@@ -67,7 +69,7 @@ case "$rtsp_dir" in
     die "refusing broad kilix-rtsp checkout path: $rtsp_dir" ;;
 esac
 
-for command in git make cc; do
+for command in git "$(kilix_make_tool)" cc; do
   command -v "$command" >/dev/null 2>&1 \
     || die "$command is required (install git, make, a C compiler, and zlib development headers)"
 done
@@ -95,7 +97,7 @@ build_checkout() {
       || die "could not prepare the pinned kilix-rtsp module closure"
   fi
   log "building $directory"
-  make --no-print-directory -C "$directory" >&2 \
+  kilix_make --no-print-directory -C "$directory" >&2 \
     || die "build failed (install a C toolchain and zlib development headers)"
   if [ ! -f "$binary" ] || [ -L "$binary" ] || [ ! -x "$binary" ]; then
     die "build did not produce a regular executable: $binary"
@@ -161,7 +163,7 @@ advance_existing_checkout() {
 if git -C "$rtsp_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   checkout_root="$(git -C "$rtsp_dir" rev-parse --show-toplevel 2>/dev/null)" \
     || die "could not resolve the kilix-rtsp checkout root"
-  checkout_root="$(realpath -m -- "$checkout_root")"
+  checkout_root="$(kilix_realpath_m "$checkout_root")"
   [ "$checkout_root" = "$rtsp_dir" ] \
     || die "$rtsp_dir is nested inside a different Git checkout: $checkout_root"
   origin="$(git -C "$rtsp_dir" remote get-url origin 2>/dev/null || true)"

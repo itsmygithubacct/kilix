@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Locate portable.sh without dirname(1): callers may run this on a bare PATH.
+case "${BASH_SOURCE[0]}" in */*) . "${BASH_SOURCE[0]%/*}/portable.sh" ;; *) . ./portable.sh ;; esac
 umask 077
 
 KILIX_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -38,11 +40,11 @@ if [ ! -e "$BROKER_SOURCE/Makefile" ] \
   exit 0
 fi
 
-_source="$(realpath -m -- "$BROKER_SOURCE")"
-_storage="$(realpath -m -- "$KILIX_STORAGE_HOME")"
-_build="$(realpath -m -- "$KILIX_BUILD_DIRECTORY")"
-_home="$(realpath -m -- "$HOME")"
-_kilix="$(realpath -m -- "$KILIX_HOME")"
+_source="$(kilix_realpath_m "$BROKER_SOURCE")"
+_storage="$(kilix_realpath_m "$KILIX_STORAGE_HOME")"
+_build="$(kilix_realpath_m "$KILIX_BUILD_DIRECTORY")"
+_home="$(kilix_realpath_m "$HOME")"
+_kilix="$(kilix_realpath_m "$KILIX_HOME")"
 
 case "$_source" in
   /|"$HOME"|"$KILIX_HOME")
@@ -69,12 +71,12 @@ _ensure_private_directory() {
   else
     mkdir -p -- "$path"
   fi
-  owner="$(stat -c '%u' -- "$path")"
+  owner="$(kilix_stat_uid "$path")"
   if [ "$owner" != "$(id -u)" ]; then
     echo "kilix pty broker: $label directory is not owned by this user: $path" >&2
     return 1
   fi
-  chmod 0700 -- "$path"
+  chmod -- 0700 "$path"
 }
 
 if [ ! -f "$_source/Makefile" ] || [ ! -f "$_source/include/kitty_pty_broker.h" ]; then
@@ -82,16 +84,16 @@ if [ ! -f "$_source/Makefile" ] || [ ! -f "$_source/include/kitty_pty_broker.h" 
   echo "initialize third_party/kitty-pty-broker or set KILIX_PTY_BROKER_HOME" >&2
   exit 1
 fi
-if [ -L "$_source" ] || [ "$(stat -c '%u' -- "$_source")" != "$(id -u)" ]; then
+if [ -L "$_source" ] || [ "$(kilix_stat_uid "$_source")" != "$(id -u)" ]; then
   echo "kilix pty broker: source must be a real directory owned by this user: $_source" >&2
   exit 1
 fi
-command -v make >/dev/null 2>&1 || {
-  echo "kilix pty broker: make is required" >&2
+command -v "$(kilix_make_tool)" >/dev/null 2>&1 || {
+  echo "kilix pty broker: $(kilix_make_tool) is required" >&2
   exit 1
 }
-command -v flock >/dev/null 2>&1 || {
-  echo "kilix pty broker: flock is required" >&2
+command -v "$(kilix_lock_tool)" >/dev/null 2>&1 || {
+  echo "kilix pty broker: $(kilix_lock_tool) is required" >&2
   exit 1
 }
 
@@ -123,21 +125,21 @@ _kilix_pty_seconds() {
 # failures (usage, timer set-up) are told apart from real contention by giving contention its own status.
 _lock_wait="${KILIX_PTY_BUILD_LOCK_TIMEOUT:-}"
 if [ -z "$_lock_wait" ]; then
-  flock 9
+  kilix_lock_fd 9
 else
   _lock_wait="$(_kilix_pty_seconds "$_lock_wait" 600)"
   _lock_status=0
-  flock -w "$_lock_wait" -E 75 9 || _lock_status=$?
+  kilix_lock_fd_wait "$_lock_wait" 9 || _lock_status=$?
   case "$_lock_status" in
     0) ;;
     75) echo "kilix pty broker: another build holds the lock (waited ${_lock_wait}s)" >&2; exit 75 ;;
-    *) echo "kilix pty broker: could not take the build lock (flock exited $_lock_status)" >&2; exit 1 ;;
+    *) echo "kilix pty broker: could not take the build lock ($(kilix_lock_tool) exited $_lock_status)" >&2; exit 1 ;;
   esac
 fi
-if ! make --silent --no-print-directory --question -C "$_source" \
+if ! kilix_make --silent --no-print-directory --question -C "$_source" \
      BUILD_DIR="$BROKER_BUILD" all >/dev/null 2>&1; then
   echo "kilix: building kitty-pty-broker" >&2
-  make --silent --no-print-directory -C "$_source" \
+  kilix_make --silent --no-print-directory -C "$_source" \
     BUILD_DIR="$BROKER_BUILD" all
 fi
 if [ ! -x "$BROKER_EXECUTABLE" ] || [ -L "$BROKER_EXECUTABLE" ] \
@@ -145,12 +147,12 @@ if [ ! -x "$BROKER_EXECUTABLE" ] || [ -L "$BROKER_EXECUTABLE" ] \
   echo "kilix pty broker: native build did not produce the expected artifacts" >&2
   exit 1
 fi
-if [ "$(stat -c '%u' -- "$BROKER_EXECUTABLE")" != "$(id -u)" ] \
-     || [ "$(stat -c '%u' -- "$BROKER_LIBRARY")" != "$(id -u)" ]; then
+if [ "$(kilix_stat_uid "$BROKER_EXECUTABLE")" != "$(id -u)" ] \
+     || [ "$(kilix_stat_uid "$BROKER_LIBRARY")" != "$(id -u)" ]; then
   echo "kilix pty broker: build artifacts are not owned by this user" >&2
   exit 1
 fi
-chmod 0700 -- "$BROKER_EXECUTABLE" "$BROKER_LIBRARY"
+chmod -- 0700 "$BROKER_EXECUTABLE" "$BROKER_LIBRARY"
 
 if [ "${1:-}" = --print-path ]; then
   printf '%s\n' "$BROKER_EXECUTABLE"

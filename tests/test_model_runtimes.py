@@ -396,8 +396,11 @@ class LookOffersTheDetector(unittest.TestCase):
             os.makedirs(environment["HOME"])
             pid, master = pty.fork()
             if pid == 0:
-                os.execve(str(ROOT / "kilix"),
-                          [str(ROOT / "kilix"), "look", *args], environment)
+                try:
+                    os.execve(str(ROOT / "kilix"),
+                              [str(ROOT / "kilix"), "look", *args], environment)
+                finally:
+                    os._exit(127)  # never return into the parent's test run
             output = b""
             answered = False
             while True:

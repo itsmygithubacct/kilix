@@ -6,6 +6,9 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import sys
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from _env_support import SYSTEM_PATH  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,7 +47,7 @@ class ExistingDesktopProviderTests(unittest.TestCase):
         )
         (engine / "kitten").chmod(0o700)
         self.env = {
-            "PATH": os.defpath,
+            "PATH": SYSTEM_PATH,
             "HOME": str(self.home),
             "GPU_TERMINAL_HOME": str(self.base / "shared"),
             "GPU_TERMINAL_SOURCE_HOME": str(self.base / "sources"),

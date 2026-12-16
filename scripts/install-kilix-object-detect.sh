@@ -2,6 +2,8 @@
 # Prepare the exact kilix-look image and video analyzer selected by this Kilix
 # checkout.
 set -euo pipefail
+# Locate portable.sh without dirname(1): callers may run this on a bare PATH.
+case "${BASH_SOURCE[0]}" in */*) . "${BASH_SOURCE[0]%/*}/portable.sh" ;; *) . ./portable.sh ;; esac
 umask 077
 
 KILIX_HOME="${KILIX_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -59,7 +61,7 @@ case "$KILIX_LOOK_DIR" in
   /*) ;;
   *) die "KILIX_LOOK_DIR must be a normalized absolute path: $KILIX_LOOK_DIR" ;;
 esac
-look_dir="$(realpath -m -- "$KILIX_LOOK_DIR" 2>/dev/null)" \
+look_dir="$(kilix_realpath_m "$KILIX_LOOK_DIR" 2>/dev/null)" \
   || die "could not normalize KILIX_LOOK_DIR=$KILIX_LOOK_DIR"
 [ "$look_dir" = "$KILIX_LOOK_DIR" ] \
   || die "KILIX_LOOK_DIR must be normalized and contain no symlink components: $KILIX_LOOK_DIR"
@@ -68,7 +70,7 @@ case "$look_dir" in
     die "refusing broad kilix-object-detect checkout path: $look_dir" ;;
 esac
 
-for command in git make cc python3; do
+for command in git "$(kilix_make_tool)" cc python3; do
   command -v "$command" >/dev/null 2>&1 \
     || die "$command is required (install git, make, a C compiler, and sqlite3 and zlib development headers)"
 done
@@ -121,7 +123,7 @@ build_checkout() {
       || die "could not prepare the pinned kilix-object-detect module closure"
   fi
   log "building $directory"
-  make --no-print-directory -C "$directory" >&2 \
+  kilix_make --no-print-directory -C "$directory" >&2 \
     || die "build failed (install a C toolchain and zlib development headers)"
   if [ ! -f "$binary" ] || [ -L "$binary" ] || [ ! -x "$binary" ]; then
     die "build did not produce a regular executable: $binary"
@@ -198,13 +200,28 @@ advance_existing_checkout() {
 import ctypes
 import os
 import sys
+import errno
+import shlex
 library = ctypes.CDLL(None, use_errno=True)
-rename = library.renameat2
-rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
-                   ctypes.c_char_p, ctypes.c_uint]
-rename.restype = ctypes.c_int
-if rename(-100, os.fsencode(sys.argv[1]), -100, os.fsencode(sys.argv[2]), 2):
-    error = ctypes.get_errno()
+rename = getattr(library, "renameat2", None)
+error = errno.ENOSYS
+if rename is not None:
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
+                       ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    error = 0
+    if rename(-100, os.fsencode(sys.argv[1]), -100, os.fsencode(sys.argv[2]), 2):
+        error = ctypes.get_errno()
+if error in (errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP) and not sys.platform.startswith("linux"):
+    # FreeBSD has no RENAME_EXCHANGE; the installed checkout is never replaced non-atomically.
+    print(f"cannot replace {sys.argv[2]} atomically: this host has no atomic directory "
+          "exchange (RENAME_EXCHANGE; FreeBSD has none), and an installed checkout is never "
+          "replaced non-atomically. Nothing was changed.\n"
+          "To update it, move the installed checkout aside, then run the same install again:\n"
+          f"  mv {shlex.quote(sys.argv[2])} {shlex.quote(sys.argv[2] + '.set-aside')}\n"
+          "The old checkout is kept, not deleted.", file=sys.stderr)
+    raise SystemExit(1)
+if error:
     raise OSError(error, os.strerror(error))
 EXCHANGE
   )
@@ -224,7 +241,7 @@ EXCHANGE
 if git -C "$look_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   checkout_root="$(git -C "$look_dir" rev-parse --show-toplevel 2>/dev/null)" \
     || die "could not resolve the kilix-object-detect checkout root"
-  checkout_root="$(realpath -m -- "$checkout_root")"
+  checkout_root="$(kilix_realpath_m "$checkout_root")"
   [ "$checkout_root" = "$look_dir" ] \
     || die "$look_dir is nested inside a different Git checkout: $checkout_root"
   if [ -n "${_detector_carrier_tmp:-}" ]; then

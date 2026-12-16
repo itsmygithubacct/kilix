@@ -1,4 +1,13 @@
-#!/usr/bin/python3
+#!/bin/sh
+''':'
+# Run by the host's packaged python3, the one with the GI bindings: Debian's
+# /usr/bin/python3, or the FreeBSD python3 package's /usr/local/bin/python3.
+for python in /usr/bin/python3 /usr/local/bin/python3; do
+  [ -x "$python" ] && exec "$python" "$0" "$@"
+done
+echo "mpv_screensaver.run: the system python3 is missing" >&2
+exit 127
+'''
 """mpv native subprocess script; installed with Kilix's application SDK."""
 import sys
 from mpv_inhibit import main

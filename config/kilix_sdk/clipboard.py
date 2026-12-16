@@ -209,6 +209,7 @@ class SelectionBridge:
         self._pending_sink = self._announce_pending
         self._content = None
         self._claim = False
+        self._claim_previous_owner = 0
         self._timestamp = 0
         self._published_revision = None
         self._published_content = None
@@ -285,10 +286,12 @@ class SelectionBridge:
             value = Content.from_text(value)
         if not self._ok or value is None:
             return
-        if value == self._content and self._owns_selection():
+        owner = self.d.get_selection_owner(self.atoms['CLIPBOARD'])
+        if value == self._content and owner and owner.id == self.win.id:
             return
         self._abort_read()
         self._content = value
+        self._claim_previous_owner = owner.id if owner else 0
         self._claim = True
         # Obtain an actual server timestamp without blocking the event loop.
         self.win.change_property(self.atoms['_KILIX_CLIP_TIME'], Xatom.INTEGER,
@@ -354,6 +357,7 @@ class SelectionBridge:
             # timestamp invalidates that cache before the new data arrives;
             # requests for the refreshed formats wait for acquisition.
             try:
+                self._claim_previous_owner = self.win.id
                 self._claim = True
                 self.win.change_property(self.atoms['_KILIX_CLIP_TIME'], Xatom.INTEGER, 8, b'')
                 self.d.flush()
@@ -421,6 +425,13 @@ class SelectionBridge:
                     # or start reading a clipboard this endpoint now owns.
                     return
                 owner = getattr(ev.owner, 'id', ev.owner)
+                if self._claim and owner and owner == self._claim_previous_owner:
+                    # This owner was already present when push queued our claim.
+                    # Its buffered notice does not supersede the pending copy.
+                    return
+                if owner and owner != self.win.id and age == 0 and self._owns_selection():
+                    # An earlier owner notification can share our claim timestamp.
+                    return
                 self._selection_owner = owner
                 if owner == self.win.id:
                     self._timestamp = ev.selection_timestamp
@@ -451,6 +462,18 @@ class SelectionBridge:
                 if (ev.atom == self.atoms['_KILIX_CLIP_TIME'] and
                         ev.state == X.PropertyNewValue and self._claim):
                     self._claim = False
+                    if self._claim_previous_owner == self.win.id:
+                        # A refresh must not take ownership back from a client
+                        # that copied while the timestamp request was pending.
+                        self.d.grab_server()
+                        try:
+                            if self._owns_selection():
+                                self.win.set_selection_owner(self.atoms['CLIPBOARD'], ev.time)
+                                self._timestamp = ev.time
+                        finally:
+                            self.d.ungrab_server()
+                            self.d.flush()
+                        return
                     self._timestamp = ev.time
                     self.win.set_selection_owner(self.atoms['CLIPBOARD'], ev.time)
                     self._selection_owner = self.win.id
@@ -470,7 +493,8 @@ class SelectionBridge:
                 if request['event'].requestor.id != ev.window.id]
         elif ev.type == X.SelectionClear:
             # Existing outgoing transfers retain their immutable payload.
-            if not self._claim and ((ev.time - self._timestamp) & 0xffffffff) < 0x80000000:
+            age = (ev.time - self._timestamp) & 0xffffffff
+            if not self._claim and age < 0x80000000 and (age or not self._owns_selection()):
                 self._content = None
 
     def _abort_read(self):
@@ -792,7 +816,6 @@ class SelectionBridge:
 
 def relay_main():
     import argparse
-    import ctypes
     import select
     import signal
     parser = argparse.ArgumentParser()
@@ -803,8 +826,15 @@ def relay_main():
     parser.add_argument('--parent-pid', type=int, required=True)
     parser.add_argument('--ready-fd', type=int, required=True)
     args = parser.parse_args()
-    libc = ctypes.CDLL(None, use_errno=True)
-    if libc.prctl(1, signal.SIGKILL, 0, 0, 0) or os.getppid() != args.parent_pid:
+    try:
+        from . import hostproc
+    except ImportError:  # run as a script beside its siblings
+        import hostproc
+    try:
+        hostproc.set_parent_death_signal(signal.SIGKILL)
+    except OSError:
+        raise SystemExit('clipboard relay parent is no longer present')
+    if os.getppid() != args.parent_pid:
         raise SystemExit('clipboard relay parent is no longer present')
     hub = Hub()
     bridges = []

@@ -16,6 +16,7 @@ import pwd
 import re
 import select
 import socket
+import sys
 import stat
 import struct
 import time
@@ -795,6 +796,8 @@ class SupervisedPlatform:
     def __init__(self, token, manager=None, ops=None):
         if not isinstance(token, str) or not TOKEN.fullmatch(token):
             raise ValueError("invalid private-bus nonce")
+        if ops is None and not sys.platform.startswith("linux"):
+            raise PlatformUnsupported("this host is not Linux")
         self.token, self.ops = token, ops or LinuxProcesses()
         uid = os.getuid()
         if uid <= 0 or uid != os.geteuid():

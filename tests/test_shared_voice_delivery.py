@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from kilix_sdk import qwen_provider as staging, shared_voice
+from _env_support import SYSTEM_PYTHON
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT.parent
@@ -54,7 +55,7 @@ class SharedVoiceTests(unittest.TestCase):
             root=Path(scratch)
             (root/'lib').mkdir(mode=0o700)
             with patch.object(staging.paths,'kilix_home',return_value=str(ROOT)):
-                result=shared_voice.stage(selection,root,staging,staging.clean_environment(),Path('/usr/bin/python3'))
+                result=shared_voice.stage(selection,root,staging,staging.clean_environment(),Path(SYSTEM_PYTHON))
             for source,revision,prefix,target in ((args.voice_source,args.voice_ref,'voicelib',root/'lib/voicelib'),
                 (args.lease_source,args.lease_ref,'components/kilix-device-lease/src/kilix_device_lease',root/'shared/kilix_device_lease')):
                 names=subprocess.check_output(['git','-C',str(source),'ls-tree','-r','--name-only',revision,prefix],text=True).splitlines()
@@ -104,6 +105,6 @@ class SharedVoiceTests(unittest.TestCase):
                         extra.write_text('# altered\n')
                         extra.chmod(0o600)
                     elif damage=='link':target.unlink();target.symlink_to('/etc/hostname')
-                    result=subprocess.run(['/usr/bin/python3','-I','-B',str(executable),'status'],capture_output=True,text=True)
+                    result=subprocess.run([SYSTEM_PYTHON,'-I','-B',str(executable),'status'],capture_output=True,text=True)
                     if damage=='none':self.assertEqual(result.returncode,0,result.stderr)
                     else:self.assertNotEqual(result.returncode,0);self.assertEqual(result.stdout,'')

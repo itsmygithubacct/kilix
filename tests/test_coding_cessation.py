@@ -83,6 +83,8 @@ class CessationTests(unittest.TestCase):
                 self.assertEqual([list(c.args) for c in unregister.call_args_list],expected)
                 self.assertEqual(h.read_private(root/'receipt.json')['state'],'failed')
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'coding-pane handoff is Linux-only (coding_launch.wrapper, coding_close.client_registry)')
     def test_status_must_bind_actual_coding_writer_domain(self):
         env={'KITTY_PTY_BROKER_EXECUTABLE':'/fixture/broker','KITTY_PTY_BROKER_RUNTIME':'/fixture/runtime'}
         status=dict(id='owned',started_millis=123,child_pid=os.getpid(),broker_pid=os.getppid())

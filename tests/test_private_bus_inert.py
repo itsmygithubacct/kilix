@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class InertBusContracts(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'private GUI buses are Linux-only (systemd 252+, cgroup v2, pidfd); SupervisedPlatform refuses elsewhere')
     def test_retained_requirement_suites(self):
         pleb = Path(os.environ.get('KILIX_PLEB_TEST_SOURCE', ROOT.parent / 'pleb'))
         distro = Path(os.environ.get('KILIX_OS_TEST_SOURCE', ROOT.parent / 'plebian-os'))

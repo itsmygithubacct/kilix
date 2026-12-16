@@ -9,8 +9,54 @@ import sys
 import time
 
 
-def children():
-    return [int(pid) for pid in (Path('/proc/self/task') / str(os.getpid()) / 'children').read_text().split()]
+FREEBSD = sys.platform.startswith('freebsd')
+# FreeBSD <sys/procctl.h>: procctl(P_PID, pid, cmd, data); id_t is 64-bit.
+P_PID, PROC_REAP_ACQUIRE, PROC_REAP_GETPIDS = 0, 2, 5
+REAPER_PIDINFO_VALID, REAPER_PIDINFO_CHILD = 0x1, 0x2
+
+
+class ReaperPidinfo(ctypes.Structure):
+    _fields_ = [('pi_pid', ctypes.c_int), ('pi_subtree', ctypes.c_int),
+                ('pi_flags', ctypes.c_uint), ('pi_pad0', ctypes.c_uint * 15)]
+
+
+class ReaperPids(ctypes.Structure):
+    _fields_ = [('rp_count', ctypes.c_uint), ('rp_pad0', ctypes.c_uint * 15),
+                ('rp_pids', ctypes.POINTER(ReaperPidinfo))]
+
+
+def procctl(libc, command, data):
+    libc.procctl.argtypes = (ctypes.c_int, ctypes.c_int64, ctypes.c_int, ctypes.c_void_p)
+    if libc.procctl(P_PID, os.getpid(), command, data) != 0:
+        raise OSError(ctypes.get_errno(), 'procctl failed')
+
+
+def own_descendants(libc):
+    """Make this process the reaper of every descendant that outlives its parent."""
+    try:
+        if FREEBSD:
+            procctl(libc, PROC_REAP_ACQUIRE, None)
+        elif libc.prctl(36, 1, 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER
+            raise OSError(ctypes.get_errno(), 'prctl failed')
+    except (OSError, AttributeError) as error:
+        raise OSError(getattr(error, 'errno', None) or 0,
+                      'cannot own detector helper descendants') from error
+
+
+def children(libc=None):
+    """Direct children, orphans reparented to this reaper included."""
+    if not FREEBSD:
+        return [int(pid) for pid in (Path('/proc/self/task') / str(os.getpid()) / 'children').read_text().split()]
+    libc = libc or ctypes.CDLL(None, use_errno=True)
+    size = 64
+    while True:
+        table = (ReaperPidinfo * size)()
+        request = ReaperPids(rp_count=size, rp_pids=table)
+        procctl(libc, PROC_REAP_GETPIDS, ctypes.byref(request))
+        valid = [entry for entry in table if entry.pi_flags & REAPER_PIDINFO_VALID]
+        if len(valid) < size:
+            return [entry.pi_pid for entry in valid if entry.pi_flags & REAPER_PIDINFO_CHILD]
+        size *= 4
 
 
 def reap():
@@ -55,9 +101,7 @@ def main():
     if len(sys.argv) < 3:
         raise ValueError('expected owned marker path and command')
     marker, command = Path(sys.argv[1]), sys.argv[2:]
-    libc = ctypes.CDLL(None, use_errno=True)
-    if libc.prctl(36, 1, 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER
-        raise OSError(ctypes.get_errno(), 'cannot own detector helper descendants')
+    own_descendants(ctypes.CDLL(None, use_errno=True))
     # Verify proc visibility before launching any child.
     if children():
         raise RuntimeError('unexpected pre-existing child')

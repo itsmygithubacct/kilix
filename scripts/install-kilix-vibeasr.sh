@@ -10,6 +10,8 @@
 # resolves. Weights are not handled here: they are the licence-gated
 # vibevoice-asr-bitnet model, installed by `kilix stt --install`.
 set -euo pipefail
+# Locate portable.sh without dirname(1): callers may run this on a bare PATH.
+case "${BASH_SOURCE[0]}" in */*) . "${BASH_SOURCE[0]%/*}/portable.sh" ;; *) . ./portable.sh ;; esac
 umask 077
 
 GPU_TERMINAL_HOME="${GPU_TERMINAL_HOME:-$HOME/.local/gpu_terminal}"
@@ -47,7 +49,7 @@ mkdir -p -- "$GPU_TERMINAL_SOURCE_HOME" "$root/generations"
 [ ! -e "$current" ] || [ -L "$current" ] \
   || fail 'the managed VibeASR current path is not a symlink'
 exec 9<"$root"
-flock 9
+kilix_lock_fd 9
 if [ -L "$current" ]; then
   case "$(readlink -- "$current")" in "$root/generations/"*) ;;
     *) fail 'the managed VibeASR current link points outside the generation store' ;;
@@ -64,7 +66,7 @@ if [ -L "$current" ] && [ "$(readlink -- "$current")" = "$generation" ] \
   exit 0
 fi
 
-for tool in git cmake make c++ cc; do
+for tool in git cmake "$(kilix_make_tool)" c++ cc; do
   command -v "$tool" >/dev/null \
     || fail "$tool is required to build VibeASR (Debian: sudo apt install build-essential cmake git)"
 done
@@ -111,5 +113,5 @@ trap - EXIT
 runs "$binary" || fail 'the published asr_infer failed verification'
 link="$root/.current-$$"
 ln -s -- "$generation" "$link"
-mv -fT -- "$link" "$current" || fail 'could not publish the VibeASR runtime'
+kilix_mv_onto -f "$link" "$current" || fail 'could not publish the VibeASR runtime'
 printf 'kilix vibeasr: runtime ready at %s\n' "$current/bin/asr_infer" >&2

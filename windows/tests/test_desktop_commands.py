@@ -411,7 +411,11 @@ class DesktopIntegrationTests(unittest.TestCase):
             (source / 'wsl').mkdir(parents=True)
             config = fixture / 'config'
             (config / 'kilix_sdk').mkdir(parents=True)
-            (config / 'kilix_tmux').mkdir()
+            controller = fixture / 'third_party/kilix-tmux'
+            (controller / 'kilix_tmux').mkdir(parents=True)
+            (controller / 'LICENSE').write_text('Controller license\n')
+            entry = controller / 'kilix_tmux/__main__.py'
+            entry.write_text('# pinned controller\n')
             for name in ('__init__.py', 'windows.py'):
                 shutil.copy2(CONFIG / 'kilix_sdk' / name, config / 'kilix_sdk' / name)
             for name in ('remote.py', 'session_grid.py', 'tmux_control.py', 'content_models.py', 'kilix_clock_settings.py', 'agent_fixture.py',
@@ -434,6 +438,10 @@ class DesktopIntegrationTests(unittest.TestCase):
                 stager.stage(destination)
             for name in ('desktop_transport.py', 'desktop.ps1', 'desktop-native.cs', 'desktop-dispatch.ps1'):
                 self.assertEqual((destination / name).read_bytes(), (source / name).read_bytes())
+            staged = destination / 'wsl-bin/third_party/kilix-tmux'
+            self.assertEqual((staged / 'kilix_tmux/__main__.py').read_bytes(), entry.read_bytes())
+            self.assertEqual((staged / 'LICENSE').read_bytes(), (controller / 'LICENSE').read_bytes())
+            self.assertFalse((destination / 'wsl-bin/config/kilix_tmux').exists())
             # WSL commands use the shared session and video modules from the package.
             for name in ('session_grid.py', 'terminal_video.py', 'terminal_video_errors.lua',
                          'coding_launch.py', 'coding_clients.json'):
@@ -442,6 +450,10 @@ class DesktopIntegrationTests(unittest.TestCase):
                                      'help', 'desktop', 'click'], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('--window HWND', result.stdout)
+            entry.unlink()
+            with patch.object(stager, 'SOURCE', source), self.assertRaisesRegex(ValueError, 'kilix-tmux'):
+                stager.stage(Path(tmp) / 'missing-controller')
+            entry.write_text('# pinned controller\n')
             # A partial package must not silently omit an executable worker.
             (source / 'desktop-native.cs').unlink()
             with patch.object(stager, 'SOURCE', source), self.assertRaises(FileNotFoundError):

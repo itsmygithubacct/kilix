@@ -554,18 +554,24 @@ class PromptTests(unittest.TestCase):
 class ApprovalCancelTests(unittest.TestCase):
     binding = {"kind": "password-get", "name": "bank \"main\"", "size": 9, "sha256": "b" * 64}
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'fingerlock is Linux-only (fprintd, polkit, logind, SO_PEERPIDFD); it refuses elsewhere')
     def test_dismissed_dialog_is_reported_as_cancelled(self):
         check = unittest.mock.Mock(side_effect=[policy.PKCHECK_CHALLENGE, policy.PKCHECK_DISMISSED])
         with self.assertRaises(core.AccessDenied) as caught:
             policy.authorize_operation(os.getuid(), os.getpid(), self.binding, lambda: True, run_check=check)
         self.assertEqual(caught.exception.message, "locker operation approval was cancelled")
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'fingerlock is Linux-only (fprintd, polkit, logind, SO_PEERPIDFD); it refuses elsewhere')
     def test_refusal_is_not_reported_as_cancel(self):
         check = unittest.mock.Mock(side_effect=[policy.PKCHECK_CHALLENGE, 1])
         with self.assertRaises(core.AccessDenied) as caught:
             policy.authorize_operation(os.getuid(), os.getpid(), self.binding, lambda: True, run_check=check)
         self.assertEqual(caught.exception.message, "locker operation approval was refused")
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         'fingerlock is Linux-only (fprintd, polkit, logind, SO_PEERPIDFD); it refuses elsewhere')
     def test_dialog_shows_the_operation_before_interaction(self):
         shown = []
         def check(request, alive, timeout):

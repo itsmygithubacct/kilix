@@ -10,6 +10,9 @@ import re
 import subprocess
 import tempfile
 import unittest
+import sys
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from _env_support import SYSTEM_PATH  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = os.environ.get("KILIX_PTY_CONTRACT")  # The integration contract lives outside the repo.
@@ -42,7 +45,7 @@ def agents_section():
 
 def help_output():
     with tempfile.TemporaryDirectory(prefix="pty-doc-help.") as scratch:
-        env = {"PATH": "/usr/bin:/bin", "HOME": scratch, "TMPDIR": scratch,
+        env = {"PATH": SYSTEM_PATH, "HOME": scratch, "TMPDIR": scratch,
                "KILIX_STORAGE_HOME": scratch + "/store", "XDG_RUNTIME_DIR": scratch,
                "KITTY_PTY_BROKER_RUNTIME": scratch + "/runtime"}
         usage = subprocess.run(["bash", str(ROOT / "kilix"), "pty", "help"],
@@ -165,7 +168,7 @@ class AbsenceWordingTests(unittest.TestCase):
 
     def test_the_help_text_says_it(self):
         with tempfile.TemporaryDirectory(prefix="a2r7-help.") as scratch:
-            env = {"PATH": "/usr/bin:/bin", "HOME": scratch, "KILIX_STORAGE_HOME": scratch + "/store"}
+            env = {"PATH": SYSTEM_PATH, "HOME": scratch, "KILIX_STORAGE_HOME": scratch + "/store"}
             usage = subprocess.run(["bash", str(ROOT / "kilix"), "pty", "--help"], capture_output=True, text=True,
                                    timeout=60, stdin=subprocess.DEVNULL, env=env)
         self.assertEqual(usage.returncode, 0, usage.stderr)

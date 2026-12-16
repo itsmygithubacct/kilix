@@ -152,6 +152,20 @@ class SearchHistory:
         os.close(self.fd)
 
 
+def _owner_hostproc():
+    """The captured compiler helper only sends requests and has no SDK."""
+    try:
+        from kilix_sdk import hostproc
+    except ImportError:
+        # Standalone owners can load the module by path without the SDK on sys.path.
+        import importlib.util
+        path = Path(__file__).resolve().parent / 'kilix_sdk' / 'hostproc.py'
+        spec = importlib.util.spec_from_file_location('kilix_sdk_hostproc', path)
+        hostproc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hostproc)
+    return hostproc
+
+
 class SearchAdmission:
     """The build owner acknowledges search registration before GCC starts.
 
@@ -163,6 +177,7 @@ class SearchAdmission:
 
     def __init__(self, endpoint, snapshot, diagnostics, check):
         self.snapshot, self.diagnostics, self.operation_check = snapshot, diagnostics, check
+        self._hostproc = _owner_hostproc()
         self.history = SearchHistory()
         self.pending = []
         self.received = {}
@@ -216,8 +231,11 @@ class SearchAdmission:
             if extra or credentials:
                 raise BuildBoundaryChanged('extra compiler search request record')
             raw = self.received[peer]
-            pid, uid, _gid = struct.unpack('3i', peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-            if pid <= 0 or uid != os.geteuid():
+            try:
+                pid, uid, _gid = self._hostproc.peer_credentials(peer)
+            except OSError as error:
+                raise BuildBoundaryChanged('compiler search requester identity is unreadable') from error
+            if pid is None or pid <= 0 or uid != os.geteuid():
                 raise BuildBoundaryChanged('compiler search requester identity differs')
             ancestor = pid
             for _ in range(128):
@@ -225,8 +243,10 @@ class SearchAdmission:
                     break
                 if ancestor <= 1:
                     raise BuildBoundaryChanged('compiler search requester is not owned')
-                fields = Path('/proc', str(ancestor), 'stat').read_text().rsplit(') ', 1)[1].split()
-                ancestor = int(fields[1])
+                parent = self._hostproc.parent_pid(ancestor)
+                if parent is None:
+                    raise BuildBoundaryChanged('compiler search requester ancestry is unreadable')
+                ancestor = parent
             else:
                 raise BuildBoundaryChanged('compiler search requester ancestry exceeds bound')
             name, separator, trace = raw.partition(b'\0')

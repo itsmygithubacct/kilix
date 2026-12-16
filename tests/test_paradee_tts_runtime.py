@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _env_support import sandbox_env
+from _env_support import SYSTEM_BASH, SYSTEM_PYTHON, sandbox_env
 
 ROOT = Path(__file__).resolve().parents[1]
 STUB = '''#!/usr/bin/env python3
@@ -33,16 +33,17 @@ class ParadeeLauncherTests(unittest.TestCase):
         (self.root / 'scripts').mkdir()
         (self.root / 'config').mkdir()
         tool = self.root / 'tool'
-        tool.write_text('#!/bin/bash\nprintf "%s\\n" tool "$@" >> "$EVENTS"\n')
+        tool.write_text(f'#!{SYSTEM_BASH}\nprintf "%s\\n" tool "$@" >> "$EVENTS"\n')
         tool.chmod(0o755)
         installer = self.root / 'scripts/install-kilix-piper-tts.sh'
-        installer.write_text('#!/bin/bash\necho installed >> "$EVENTS"\n')
+        installer.write_text(f'#!{SYSTEM_BASH}\necho installed >> "$EVENTS"\n')
         installer.chmod(0o755)
         self.runtime = self.root / 'config/paradee_runtime.py'
         self.runtime.write_text(STUB)
         self.runtime.chmod(0o755)
         wrapper = self.root / 'wrapper'
-        wrapper.write_text('set -eu\n_kilix_voice_tool() { echo "$TOOL"; }\ncase "$1" in\n'
+        wrapper.write_text('set -eu\n_kilix_voice_tool() { echo "$TOOL"; }\n'
+                           f'kilix_system_python() {{ echo {SYSTEM_PYTHON}; }}\ncase "$1" in\n'
                            + self.dispatch + '\nesac\n')
         self.wrapper = wrapper
         self.events = self.root / 'events'
