@@ -511,8 +511,11 @@ class SearchTests(fixture.InstalledBuildTests):
                     self.assertEqual(self.value(), 3)
 
 
-def load_tests(_loader, _suite, _pattern):
-    return unittest.TestSuite(SearchTests(name) for name in SearchTests.__dict__ if name.startswith('test_'))
+def load_tests(loader, _suite, _pattern):
+    suite = loader.loadTestsFromTestCase(CapturedDriverTests)
+    # The base class's installed-package cases run in test_multiplexer_boundaries.
+    suite.addTests(SearchTests(name) for name in SearchTests.__dict__ if name.startswith('test_'))
+    return suite
 
 
 if __name__ == '__main__':
