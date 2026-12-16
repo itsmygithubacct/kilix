@@ -1,7 +1,7 @@
 {
  "schema": "kilix-games-smoke/1",
  "version": "0.2.4~rc2+nvr1+games1",
- "kilix_commit": "65f557061ecf16a0c572b2aca8bb16e6967de8a1",
+ "kilix_commit": "9ef0febb29b38344669e1c7c6a77d8103de3cee9",
  "clean": true,
  "content_commit": "cd46f111cba3952c38f3d4551c492f7ab5c48707",
  "catalog_sha256": "4764564d4b902071d97672a86ca9ee6358bf2603b0c7bf70c66a1abee5d085ef",
@@ -13,7 +13,7 @@
   "setup": true,
   "start": true
  },
- "started_at": "2026-12-16T09:23:35Z",
+ "started_at": "2026-12-16T10:12:33Z",
  "launcher": {
   "via": "launcher",
   "games": {
@@ -631,6 +631,6 @@
   },
   "passed": true
  },
- "finished_at": "2026-12-16T09:48:43Z",
+ "finished_at": "2026-12-16T10:35:48Z",
  "passed": true
 }
