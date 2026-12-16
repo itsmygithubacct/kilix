@@ -61,6 +61,10 @@ lives on `plebian-os` and plays at [plebian-os.com](https://plebian-os.com/#watc
 - **Thermometer-in-chrome** — an optional hottest-sensor indicator opens the
   graphical Kilix Temps dashboard in a new tab. It is green below 80°C, yellow
   at 80–89°C, and red from 90°C; the shared setting defaults to off.
+- **Camera** — the page strip shows a camera icon while a camera is connected.
+  Click for details or right-click to select a device, preview, refresh or
+  hide the icon. On Plebian-OS, administrators can disable or enable camera
+  access for all apps from this menu.
 - **Network/Wi-Fi-in-chrome** — a network item immediately left of the calendar
   opens NetworkManager's `nmtui` in an overlay pane.
 - **Battery-in-chrome** — on laptops, a green/yellow/red battery item appears at the

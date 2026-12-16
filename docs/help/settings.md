@@ -12,6 +12,30 @@ An explicit setting wins across hosts. With no explicit choice, standalone
 Kilix puts the strip at the top and Pleb/Plebian-OS sessions put it at the
 bottom. The Start button defaults off for standalone Kilix and on in Pleb.
 
+A camera icon appears next to the microphone when Linux detects a camera.
+Click it to see the device name, connection, driver and access permissions.
+A number shows how many cameras are connected. An exclamation mark means
+this session lacks permission or a system access change needs attention.
+
+Right-click the icon or run `kilix settings --widget camera`. Choose
+**Details**, **Switch to next camera** or **Refresh** to inspect devices.
+Only **Start preview** opens a video stream. It opens a local video window
+with ffplay from ffmpeg, without audio or recording. **Stop preview**,
+closing the menu, switching cameras or unplugging the device ends the preview.
+
+On Plebian-OS, **Disable cameras for all apps** requires administrator
+approval and applies to all users and connected cameras. It survives
+reboot and reconnect. USB camera streams disconnect. The system blocks
+new opens on other Linux video capture devices. Close any existing
+streams from those devices. While access is disabled, right-click the
+**off** icon and choose **Enable cameras for all apps** to restore normal
+permissions. This also works from the camera menu with no camera connected.
+
+**Hide widget** removes the icon. Restore it with
+`kilix settings --set camera=on`. **Allow Kilix previews** is a separate
+local preference, also available with `kilix settings --set camera_preview=off`
+or `camera_preview=on`. Neither setting can grant system access.
+
 Shared chrome and game preferences live in
 `~/.local/gpu_terminal/settings.conf`. This file is a non-executable settings
 contract read by the desktop stack. The Start menu opens upward from a bottom

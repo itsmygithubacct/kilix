@@ -1,3 +1,11 @@
+kilix (0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb2+help2+zell1+puzzllm1+zell2+agents1+camera1) UNRELEASED; urgency=medium
+
+  * Add camera details, device choice and preview controls to the top bar.
+  * Request administrator approval for camera access across applications.
+    Keep Kilix preview preferences and widget visibility separate.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Wed, 16 Dec 2026 12:36:43 +0000
+
 kilix (0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb2+help2+zell1+puzzllm1+zell2+agents1) UNRELEASED; urgency=medium
 
   * Add an agents grammar entry point for fresh tmux subagents.

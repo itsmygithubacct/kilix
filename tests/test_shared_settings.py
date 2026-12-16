@@ -311,6 +311,8 @@ class SharedSettingsTests(unittest.TestCase):
                 "--set", "volume=off",
                 "--set", "temperature=on",
                 "--set", "network=off",
+                "--set", "camera=off",
+                "--set", "camera_preview=off",
                 "--set", "synchronize_input=off",
                 "--set", "split_up=off",
                 "--set", "pane_cpu=always",
@@ -326,6 +328,8 @@ class SharedSettingsTests(unittest.TestCase):
             self.assertIn("KILIX_CHROME_VOLUME=off", result.stdout)
             self.assertIn("KILIX_CHROME_TEMPERATURE=on", result.stdout)
             self.assertIn("KILIX_CHROME_NETWORK=off", result.stdout)
+            self.assertIn("KILIX_CHROME_CAMERA=off", result.stdout)
+            self.assertIn("KILIX_CAMERA_PREVIEW=off", result.stdout)
             self.assertIn(
                 "KILIX_CHROME_BUTTON_SYNCHRONIZE_INPUT=off", result.stdout)
             self.assertIn("KILIX_CHROME_BUTTON_SPLIT_UP=off", result.stdout)
@@ -938,7 +942,9 @@ class SharedSettingsTests(unittest.TestCase):
             self.assertIn("▶1 Top bar", first_frame)
             self.assertIn("─" * 20, first_frame)
             self.assertNotIn(" // ", first_frame)
-            self.assertIn("Top bar: 13/14 enabled", first_frame)
+            self.assertIn("Top bar: 15/16 enabled", first_frame)
+            self.assertIn("Camera (when connected)", first_frame)
+            self.assertIn("Allow camera preview in Kilix", first_frame)
             self.assertIn("[always] System CPU and RAM", first_frame)
             self.assertIn("[always] System GPU", first_frame)
             self.assertIn("Thermal status", first_frame)

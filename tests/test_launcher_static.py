@@ -816,7 +816,7 @@ class KilixLauncherTests(unittest.TestCase):
         self.assertIn("SETTING_PAGES", settings)
         for key in (
             "KILIX_CHROME_TEMPERATURE", "KILIX_CHROME_VOLUME", "KILIX_CHROME_NETWORK",
-            "KILIX_CHROME_CALENDAR",
+            "KILIX_CHROME_CALENDAR", "KILIX_CHROME_CAMERA", "KILIX_CAMERA_PREVIEW",
             "KILIX_CHROME_CLOCK", "KILIX_CHROME_BATTERY",
             "KILIX_CHROME_BUTTON_SYNCHRONIZE_INPUT",
             "KILIX_CHROME_BUTTON_FONT_INCREASE",

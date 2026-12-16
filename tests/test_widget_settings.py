@@ -1,6 +1,7 @@
 import curses
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -128,6 +129,234 @@ class WidgetSettingsTests(unittest.TestCase):
     def test_nmcli_escaped_fields_are_not_split_inside_connection_name(self):
         self.assertEqual(widgets.split_nmcli(r'wlan0:wifi:connected:Lab\: guest\\net'),
                          ['wlan0', 'wifi', 'connected', 'Lab: guest\\net'])
+
+
+@unittest.skipUnless((ROOT / 'src/kitty/kilix_chrome/camera.py').is_file(), 'needs the matching engine')
+class CameraMenuTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / 'settings.conf'
+        self.use(patch.dict(os.environ, {'GPU_TERMINAL_SETTINGS_FILE': str(self.path),
+                                         'DISPLAY': ':fixture'}, clear=True))
+        self.use(patch.dict(sys.modules))
+        import kilix_camera
+        self.module = kilix_camera
+        self.menu = kilix_camera.CameraMenu()
+        self.addCleanup(self.menu.close)
+        camera = kilix_camera.camera
+        self.blocked = self.path.parent / 'disabled'
+        self.use(patch.object(camera, 'DISABLED', self.blocked))
+        self.use(patch.object(camera, 'INCOMPLETE', self.path.parent / 'incomplete'))
+        self.first = camera.Camera('Desk camera', '/dev/video0', 'uvcvideo', 'USB', 'a' * 64, True)
+        self.second = camera.Camera('Webcam', '/dev/video2', 'uvcvideo', 'USB', 'b' * 64, True)
+        self.scan = self.use(patch.object(camera, 'cameras', return_value=(self.first,)))
+        self.which = self.use(patch.object(shutil, 'which', return_value='/usr/bin/ffplay'))
+        self.spawn = self.use(patch.object(subprocess, 'Popen'))
+        self.child = self.spawn.return_value
+        self.child.poll.return_value = None
+
+    def use(self, override):
+        result = override.start()
+        self.addCleanup(override.stop)
+        return result
+
+    def test_details_toggle_refresh_and_hide_never_capture(self):
+        notes, entries = widgets.menu('camera', settings.load(), self.menu)
+        self.assertIn('Desk camera', notes[0])
+        self.assertEqual([x.action for x in entries],
+                         ['details', 'disable', 'start', 'switch', 'refresh', 'hide', 'deny-preview'])
+        self.menu.activate('details')
+        self.assertIn('uvcvideo', self.menu.rows()[0][1])
+        self.menu.activate('deny-preview')
+        self.assertFalse(settings.enabled('KILIX_CAMERA_PREVIEW'))
+        self.assertTrue(settings.enabled('KILIX_CHROME_CAMERA'))
+        self.assertEqual(self.menu.rows()[1][1][1], 'disable')
+        self.assertFalse(self.blocked.exists())
+        with self.assertRaisesRegex(ValueError, 'Allow Kilix previews'):
+            self.menu.activate('start')
+        self.menu.activate('allow-preview')
+        self.menu.activate('hide')
+        self.assertFalse(settings.enabled('KILIX_CHROME_CAMERA'))
+        self.assertTrue(settings.enabled('KILIX_CAMERA_PREVIEW'))
+        self.menu.activate('show')
+        self.scan.return_value = ()
+        self.menu.activate('refresh')
+        self.assertIn('No local camera', self.menu.rows()[0][0])
+        with self.assertRaisesRegex(ValueError, 'No camera'):
+            self.menu.activate('start')
+        self.spawn.assert_not_called()
+
+    def test_explicit_silent_preview_and_stop(self):
+        self.menu.rows()
+        self.menu.activate('start')
+        argv, = self.spawn.call_args.args
+        self.assertEqual(argv[:5], ['/usr/bin/setpriv', '--pdeathsig', 'KILL', '--', '/usr/bin/ffplay'])
+        self.assertEqual(argv[-4:], ['-f', 'v4l2', '-i', '/dev/video0'])
+        self.assertIn('-an', argv)
+        self.assertNotIn('shell', self.spawn.call_args.kwargs)
+        self.assertEqual(self.menu.rows()[1][2][1], 'stop')
+        self.menu.activate('stop')
+        self.menu.close()
+        self.child.terminate.assert_called_once_with()
+        self.child.wait.assert_called_once_with(timeout=1)
+        self.child.kill.assert_not_called()
+
+    def test_disabling_hiding_and_unplugging_end_capture(self):
+        for action in ('deny-preview', 'hide', 'unplug', 'external', 'system'):
+            with self.subTest(action=action):
+                self.blocked.unlink(missing_ok=True)
+                settings.update({'KILIX_CHROME_CAMERA': True, 'KILIX_CAMERA_PREVIEW': True})
+                self.scan.return_value = (self.first,)
+                self.menu.refresh(force=True)
+                self.menu.activate('start')
+                self.child.terminate.reset_mock()
+                if action == 'unplug':
+                    self.scan.return_value = (self.second,)
+                    self.menu.refresh(force=True)
+                elif action == 'external':
+                    settings.update({'KILIX_CAMERA_PREVIEW': False})
+                    self.menu.rows()
+                elif action == 'system':
+                    self.blocked.touch()
+                    self.menu.rows()
+                else:
+                    self.menu.activate(action)
+                self.child.terminate.assert_called_once_with()
+                self.assertIsNone(self.menu.preview)
+
+    def test_administrator_switch_and_local_preference_are_independent(self):
+        def apply(action):
+            self.blocked.touch() if action == 'disable' else self.blocked.unlink()
+            return True
+        self.menu.rows()
+        self.menu.activate('start')
+        with patch.object(self.module, 'request_access', side_effect=apply) as authorize:
+            self.menu.activate('disable')
+            self.child.terminate.assert_called_once_with()
+            self.assertTrue(settings.enabled('KILIX_CAMERA_PREVIEW'))
+            self.assertEqual(self.menu.rows()[1][1], ('Enable cameras for all apps…', 'enable'))
+            self.menu.activate('allow-preview')
+            with self.assertRaisesRegex(ValueError, 'Administrator'):
+                self.menu.activate('start')
+            self.scan.return_value = ()
+            self.menu.activate('refresh')
+            self.menu.activate('enable')
+            self.assertFalse(self.blocked.exists())
+            self.assertEqual([c.args for c in authorize.call_args_list], [('disable',), ('enable',)])
+        self.spawn.assert_called_once()
+
+    def test_authorization_only_runs_fixed_helper_in_terminal(self):
+        from types import SimpleNamespace
+        import stat
+        self.use(patch.object(Path, 'lstat', return_value=SimpleNamespace(st_mode=stat.S_IFREG | 0o755, st_uid=0)))
+        self.use(patch.object(sys, 'stdin'))
+        self.use(patch.object(sys, 'stdout'))
+        for key in ('def_prog_mode', 'flushinp', 'endwin'):
+            self.use(patch.object(curses, key))
+        restored = self.use(patch.object(curses, 'reset_prog_mode'))
+        answer = self.use(patch('builtins.input', return_value='n'))
+        run = self.use(patch.object(subprocess, 'run'))
+        self.assertIn('cancelled', self.menu.activate('disable'))
+        run.assert_not_called()
+        answer.return_value = 'yes'
+        run.return_value.returncode = 1
+        with self.assertRaisesRegex(ValueError, 'denied'):
+            self.menu.activate('disable')
+        run.assert_called_once_with(['/usr/bin/sudo', '-k', '--', '/usr/libexec/plebian-os/camera-access', 'disable'])
+        self.assertFalse(self.blocked.exists())
+        run.return_value.returncode = 0
+        with self.assertRaisesRegex(ValueError, 'denied'):
+            self.menu.activate('disable')  # A zero exit alone is insufficient.
+        run.side_effect = KeyboardInterrupt
+        self.assertIn('cancelled', self.menu.activate('disable'))
+        self.assertEqual(restored.call_count, 4)
+        self.spawn.assert_not_called()
+
+    def test_missing_or_untrusted_helper_and_invalid_action_never_prompt(self):
+        from types import SimpleNamespace
+        import stat
+        helper = self.use(patch.object(self.module, 'ACCESS_HELPER'))
+        helper.lstat.side_effect = FileNotFoundError
+        with self.assertRaisesRegex(ValueError, 'plebian-os-tools'):
+            self.menu.activate('disable')
+        helper.lstat.side_effect = None
+        for mode, uid in [(0o775, 0), (0o755, 1000), (0o757, 0)]:
+            helper.lstat.return_value = SimpleNamespace(st_mode=stat.S_IFREG | mode, st_uid=uid)
+            with self.assertRaisesRegex(ValueError, 'ownership'):
+                self.menu.activate('enable')
+        with self.assertRaisesRegex(ValueError, 'Invalid'):
+            self.module.request_access('disable /dev/video0')
+        self.spawn.assert_not_called()
+
+    def test_failed_attempt_is_visible_and_retryable(self):
+        self.module.camera.INCOMPLETE.touch()
+        self.assertIn('incomplete', self.menu.rows()[0][-1])
+        self.assertEqual(self.menu.rows()[1][-1][1], 'enable')
+        self.blocked.touch()
+        self.assertEqual(self.menu.rows()[1][-1][1], 'disable')
+        self.assertEqual(self.menu.rows()[1][1][1], 'enable')
+
+    def test_switch_remembers_device_without_reopening_preview(self):
+        self.scan.return_value = (self.first, self.second)
+        self.menu.rows()
+        self.menu.activate('start')
+        self.menu.activate('switch')
+        self.assertEqual(self.menu.current, self.second)
+        self.child.terminate.assert_called_once_with()
+        self.spawn.assert_called_once()
+        self.assertIn(self.second.key, self.path.read_text())
+        self.assertNotIn(self.second.node, self.path.read_text())
+        self.assertIsNone(self.menu.preview)
+
+    def test_changed_device_permissions_player_and_desktop(self):
+        from dataclasses import replace
+        self.menu.rows()
+        self.scan.return_value = (replace(self.second, node=self.first.node),)
+        with self.assertRaisesRegex(ValueError, 'Camera changed'):
+            self.menu.activate('start')
+        self.scan.return_value = (replace(self.first, accessible=False),)
+        self.menu.activate('refresh')
+        with self.assertRaisesRegex(ValueError, 'permissions'):
+            self.menu.activate('start')
+        self.scan.return_value = (self.first,)
+        self.menu.activate('refresh')
+        self.which.return_value = None
+        with self.assertRaisesRegex(ValueError, 'ffmpeg'):
+            self.menu.activate('start')
+        del os.environ['DISPLAY']
+        with self.assertRaisesRegex(ValueError, 'desktop session'):
+            self.menu.activate('start')
+        self.spawn.assert_not_called()
+
+    def test_busy_camera_and_unresponsive_player(self):
+        self.menu.rows()
+        self.menu.activate('start')
+        self.child.poll.return_value = 1
+        self.assertIn('Preview failed', self.menu.rows()[0][3])
+        self.assertIsNone(self.menu.preview)
+        self.child.poll.return_value = None
+        self.menu.activate('start')
+        self.child.wait.side_effect = [subprocess.TimeoutExpired('ffplay', 1), 0]
+        self.menu.close()
+        self.child.kill.assert_called_once_with()
+        self.assertEqual(self.child.wait.call_count, 2)
+
+    @patch.object(curses, 'mousemask')
+    @patch.object(curses, 'curs_set')
+    def test_mouse_keyboard_and_escape(self, *_):
+        screen = Screen([curses.KEY_MOUSE, curses.KEY_DOWN, 10, 10, curses.KEY_DOWN, 10, 27])
+        def apply(action):
+            self.blocked.touch() if action == 'disable' else self.blocked.unlink()
+            return True
+        with patch.object(curses, 'getmouse', return_value=(0, 4, 7, 0, curses.BUTTON1_RELEASED)), \
+                patch.object(self.module, 'request_access', side_effect=apply):
+            self.assertEqual(widgets._run(screen, 'camera'), 0)
+        self.assertTrue(any('uvcvideo' in line for line in screen.frames[1].values()))
+        self.assertTrue(any('Enable cameras for all apps' in line for line in screen.frames[3].values()))
+        self.assertTrue(any('Stop preview' in line for line in screen.frames[-1].values()))
+        self.spawn.assert_called_once()
+        self.child.terminate.assert_called_once_with()
 
 
 if __name__ == '__main__':

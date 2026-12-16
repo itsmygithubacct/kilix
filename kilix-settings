@@ -97,6 +97,7 @@ def _control_names() -> dict[str, str]:
     names[shared.TRANSCRIPT_LIMIT_KEY.lower()] = shared.TRANSCRIPT_LIMIT_KEY
     names[shared.TRANSCRIPT_TOTAL_KEY.lower()] = shared.TRANSCRIPT_TOTAL_KEY
     names[shared.TRANSCRIPT_ARCHIVE_KEY.lower()] = shared.TRANSCRIPT_ARCHIVE_KEY
+    names["camera_preview"] = "KILIX_CAMERA_PREVIEW"
     # Voice is reached from two directions, so it answers to both: the widgets
     # by what they do (``--set dictate=off`` removes a button), the engines by
     # the abbreviations their own tools carry (``--set wpm=200``).
@@ -909,7 +910,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="print the effective shared settings")
     parser.add_argument("--clock", action="store_true",
                         help="open clock-only settings")
-    parser.add_argument("--widget", choices=("system", "gpu", "temperature", "speech", "microphone", "network", "weather"),
+    parser.add_argument("--widget", choices=("system", "gpu", "temperature", "speech", "microphone", "camera", "network", "weather"),
                         help="open one widget's context menu (also usable without a mouse)")
     parser.add_argument("--print-games", action="store_true",
                         help="print Kilix game availability")
