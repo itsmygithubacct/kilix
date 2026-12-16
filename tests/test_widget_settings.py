@@ -183,6 +183,7 @@ class CameraMenuTests(unittest.TestCase):
         self.scan.return_value = ()
         self.menu.activate('refresh')
         self.assertIn('No local camera', self.menu.rows()[0][0])
+        self.assertEqual(self.menu.rows()[1][2][0], 'Preview unavailable')
         with self.assertRaisesRegex(ValueError, 'No camera'):
             self.menu.activate('start')
         self.spawn.assert_not_called()
@@ -297,6 +298,19 @@ class CameraMenuTests(unittest.TestCase):
         self.assertEqual(self.menu.rows()[1][-1][1], 'disable')
         self.assertEqual(self.menu.rows()[1][1][1], 'enable')
 
+    def test_incomplete_system_change_stops_preview_until_repaired(self):
+        self.menu.rows()
+        self.menu.activate('start')
+        self.module.camera.INCOMPLETE.touch()
+        self.assertEqual(self.menu.rows()[1][2][0], 'Preview unavailable')
+        self.child.terminate.assert_called_once_with()
+        with self.assertRaisesRegex(ValueError, 'Retry'):
+            self.menu.activate('start')
+        self.module.camera.INCOMPLETE.unlink()
+        self.assertEqual(self.menu.rows()[1][2][0], 'Start preview')
+        self.assertIsNone(self.menu.preview)
+        self.spawn.assert_called_once()
+
     def test_switch_remembers_device_without_reopening_preview(self):
         self.scan.return_value = (self.first, self.second)
         self.menu.rows()
@@ -317,6 +331,7 @@ class CameraMenuTests(unittest.TestCase):
             self.menu.activate('start')
         self.scan.return_value = (replace(self.first, accessible=False),)
         self.menu.activate('refresh')
+        self.assertEqual(self.menu.rows()[1][2][0], 'Preview unavailable')
         with self.assertRaisesRegex(ValueError, 'permissions'):
             self.menu.activate('start')
         self.scan.return_value = (self.first,)

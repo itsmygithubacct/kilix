@@ -30,6 +30,14 @@ new opens on other Linux video capture devices. Close any existing
 streams from those devices. While access is disabled, right-click the
 **off** icon and choose **Enable cameras for all apps** to restore normal
 permissions. This also works from the camera menu with no camera connected.
+An administrator must confirm either change. Enabling restores the usual
+device permissions. Apps may still need your permission to use the camera.
+
+If the menu reports an incomplete change, Kilix stops its preview. Choose
+**Retry system access change** to finish the pending change, or choose the
+opposite action to restore the previous policy. Check **Details** for the
+device permissions before starting a new preview. Reconnecting a camera
+or changing its permissions never starts a preview automatically.
 
 **Hide widget** removes the icon. Restore it with
 `kilix settings --set camera=on`. **Allow Kilix previews** is a separate

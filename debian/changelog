@@ -1,3 +1,13 @@
+kilix (0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb2+help2+zell1+puzzllm1+zell2+agents1+camera2) UNRELEASED; urgency=medium
+
+  * Stop previews after an incomplete administrator change and explain how
+    to retry. Show when a missing or inaccessible camera prevents preview.
+  * Clarify that Disable disconnects USB video and blocks new opens on
+    other cameras. Enable restores the usual device permissions.
+  * Select the content tests that measure cancellation after the first block.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Wed, 16 Dec 2026 15:30:40 +0000
+
 kilix (0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb2+help2+zell1+puzzllm1+zell2+agents1+camera1) UNRELEASED; urgency=medium
 
   * Add camera details, device choice and preview controls to the top bar.

@@ -98,14 +98,16 @@ class CameraMenu:
             self.devices = camera.cameras()
             self.next_scan = now + camera.REFRESH_SECONDS
         current = camera.selected(self.devices)
-        if current != self.current or not camera.preview_allowed() or not chrome_enabled('KILIX_CHROME_CAMERA'):
+        if (current != self.current or not camera.preview_allowed() or
+                camera.INCOMPLETE.is_file() or not chrome_enabled('KILIX_CHROME_CAMERA')):
             self.close()
         self.current = current
 
     def rows(self) -> tuple[list[str], list[tuple[str, str]]]:
         self.refresh()
         active = self.current
-        allowed = camera.preview_allowed()
+        incomplete = camera.INCOMPLETE.is_file()
+        allowed = active is not None and active.accessible and camera.preview_allowed() and not incomplete
         visible = chrome_enabled('KILIX_CHROME_CAMERA')
         # Keep the actions on fixed rows even when a camera disappears.
         if active is None:
@@ -128,7 +130,7 @@ class CameraMenu:
             ('Allow Kilix previews · on', 'deny-preview') if chrome_enabled('KILIX_CAMERA_PREVIEW') else
             ('Allow Kilix previews · off', 'allow-preview'),
         ]
-        if camera.INCOMPLETE.is_file():
+        if incomplete:
             rows.append(('Retry system access change…', 'disable' if disabled else 'enable'))
         return notes, rows
 
@@ -176,6 +178,8 @@ class CameraMenu:
     def start(self) -> None:
         if self.preview is not None:
             return
+        if camera.INCOMPLETE.is_file():
+            raise ValueError('Camera access change incomplete. Retry or restore access before previewing.')
         if camera.system_disabled():
             raise ValueError('Enable cameras for all apps first. Administrator access required.')
         if not camera.preview_allowed():
