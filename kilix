@@ -3731,7 +3731,8 @@ case "${1:-}" in
     _ask_repl=0
     _ask_model_answers=1
     _ask_options=()
-    _ask_usage="usage: $_self ask [--model lfm2|lfm3|needle3|grammar] [--commands-candidate FILE] [--yes] [--voice] [--repl] [--hold] [--no-model-answers] [--] [REQUEST...]"
+    _ask_operation_id=
+    _ask_usage="usage: $_self ask [--model lfm2|lfm3|needle3|grammar] [--commands-candidate FILE] [--operation-id ID] [--yes] [--voice] [--repl] [--hold] [--no-model-answers] [--] [REQUEST...]"
     # Every exit, a usage error included, waits for Enter under --hold, so the
     # tab it runs in stays readable. Statuses are 0, 1 and 2 only.
     for _ask_arg in "$@"; do
@@ -3801,6 +3802,19 @@ case "${1:-}" in
         --commands-candidate=*)
           [ -n "${1#*=}" ] || { echo "$_ask_usage" >&2; _ask_close 2; }
           _ask_options+=("$1"); shift ;;
+        --operation-id|--operation-id=*)
+          [ -z "$_ask_operation_id" ] || { echo "$_ask_usage" >&2; _ask_close 2; }
+          if [ "$1" = --operation-id ]; then
+            [ $# -ge 2 ] || { echo "$_ask_usage" >&2; _ask_close 2; }
+            _ask_operation_id=$2; shift 2
+          else
+            _ask_operation_id=${1#*=}; shift
+          fi
+          [[ $_ask_operation_id =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}$ ]] || {
+            echo "kilix ask: expected a 1-48 character operation ID" >&2
+            _ask_close 2
+          }
+          _ask_options+=("--operation-id=$_ask_operation_id") ;;
         --yes) _ask_yes=1; shift ;;
         --repl) _ask_repl=1; shift ;;
         --no-model-answers) _ask_model_answers=0; shift ;;
@@ -3867,6 +3881,8 @@ case "${1:-}" in
           echo "           otherwise grammar. At a terminal without --yes, Ask then asks whether to"
           echo "           install LFM2; a no is remembered."
           echo "  --commands-candidate FILE  use a local Needle 3 candidate with --model needle3"
+          echo "  --operation-id ID  check a recorded launch without starting another copy"
+          echo "           Repeat the same request from the original pane and folder."
           echo "Ask reads requests with its grammar until a command model is installed. A chosen"
           echo "model that is missing is installed at a terminal after its licence is shown."
           echo "Install the alternate: kilix-needle install --commands needle3"

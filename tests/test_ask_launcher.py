@@ -1436,10 +1436,24 @@ def _get(url, limit, accept):
         self.assertEqual(self.calls()[-1]['needle'],
                          ['ask', '--interactive', '--commands-candidate=' + candidate, '--', 'open calculator'])
 
+    def test_operation_id_reaches_needle_so_a_pending_launch_can_be_checked(self):
+        for option in (('--operation-id', 'ask-1'), ('--operation-id=ask-1',)):
+            with self.subTest(option=option):
+                result = self.run_ask('--model', 'grammar', *option, '--yes', '--', 'start claude here')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.calls()[-1]['needle'],
+                                 ['ask', '--yes', '--commands-backend', 'grammar', '--operation-id=ask-1',
+                                  '--', 'start claude here'])
+
     def test_invalid_model_options_never_contact_the_installed_app(self):
         for arguments in (('--model',), ('--model', 'unknown', 'open calculator'),
                           ('--model=', 'open calculator'), ('--commands-candidate',),
-                          ('--commands-candidate=', 'open calculator')):
+                          ('--commands-candidate=', 'open calculator'),
+                          ('--operation-id',), ('--operation-id=', 'open calculator'),
+                          ('--operation-id', '--yes', 'open calculator'),
+                          ('--operation-id=../other', 'open calculator'),
+                          ('--operation-id', 'x'*49, 'open calculator'),
+                          ('--operation-id=a', '--operation-id=b', 'open calculator')):
             with self.subTest(arguments=arguments):
                 self.assertEqual(self.run_ask(*arguments).returncode, 2)
         self.assertEqual(self.calls(), [])
