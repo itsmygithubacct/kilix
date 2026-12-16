@@ -1,7 +1,6 @@
 """Offline tests for the optional desktop media game packages."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -9,6 +8,7 @@ import sys
 import tempfile
 import unittest
 
+from _env_support import sandbox_env
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGER = ROOT / "debian" / "game-releases.py"
@@ -23,7 +23,7 @@ class GamePackages(unittest.TestCase):
         self.substvars = self.root / "kilix-native.substvars"
 
     def invoke(self, *args, preinstall="0", arch="amd64"):
-        env = dict(os.environ, KILIX_PREINSTALL_GAMES=preinstall, DEB_HOST_ARCH=arch)
+        env = sandbox_env(KILIX_PREINSTALL_GAMES=preinstall, DEB_HOST_ARCH=arch)
         return subprocess.run([sys.executable, "-I", "-B", PACKAGER, *args],
                               cwd=self.root, capture_output=True, text=True, env=env)
 
