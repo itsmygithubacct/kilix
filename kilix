@@ -3676,6 +3676,8 @@ case "${1:-}" in
         echo "usage: $_self $_tool_verb [ARGS...]"
         if [ "$_tool_verb" = grammar ]; then
           echo "runs kilix-needle system --baseline in this pane (grammar only; no model fallback)"
+          echo "       $_self grammar agents [--dry-run] [--json] REQUEST"
+          echo "an explicit subagent uses tb-agent in a fresh tmux session and bypasses approvals"
         else
           echo "runs the kilix-needle prompt in this pane (grammar, then model fallback)"
         fi
@@ -3693,6 +3695,10 @@ case "${1:-}" in
       exit 1
     }
     if [ "$_tool_verb" = grammar ]; then
+      if [ "${1:-}" = agents ]; then
+        shift
+        exec "$_tool_needle" agents --baseline "$@"
+      fi
       exec "$_tool_needle" system --baseline "$@"
     fi
     exec "$_tool_needle" "$@" ;;
