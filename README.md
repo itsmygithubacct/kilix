@@ -146,7 +146,7 @@ prints the complete pane, page and agent command summary.
 | `kilix run APP`, `kilix open-url URL` | an X11 application in a pane; a browser |
 | `kilix image FILE`, `kilix video FILE_OR_URL` | show an image or play a video in the terminal |
 | `kilix speak "TEXT"`, `kilix dictate` | read text aloud; recognize one utterance |
-| `kilix ask 'REQUEST'` | route a plain-language request; acts after a typed yes |
+| `kilix ask 'REQUEST'` | route a plain-language request; runs one exact low-impact action, asks before others |
 | `kilix help-search "QUESTION"` | search the bundled documentation |
 | `kilix serve NAME`, `kilix share` | persistent tmux session; stream the whole Kilix |
 | `kilix update`, `kilix status` | update this checkout; show version, engine and provider |

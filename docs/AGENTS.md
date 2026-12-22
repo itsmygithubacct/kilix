@@ -5,8 +5,9 @@ shell tools for files and system queries, and Needle's apps job for interpreted
 game/settings requests. For a plain-words request whose Needle job is unclear,
 use Needle's `ask` router (below). Keep the user's chosen model and reasoning effort.
 
-`kilix ask` is the command a person runs. It shows the route and the plan and
-acts only on a typed yes. Carry out a known job with that job's own route: a
+`kilix ask` is the command a person runs. It runs one exact,
+low-impact request at once, and shows the plan and asks before the others.
+`KILIX_ASK_CONFIRM=always` makes it ask every time. Carry out a known job with that job's own route: a
 Kilix verb, `kilix shell`, `kilix grammar`, or the matching Needle tool.
 `kilix-needle ask` is the agent router for an unclear job.
 

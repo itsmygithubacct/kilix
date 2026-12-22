@@ -1491,7 +1491,9 @@ def _get(url, limit, accept):
         self.assertIn("--yes", result.stdout)
         self.assertIn("--repl", result.stdout)
         self.assertIn("stay and ask again", result.stdout)
+        self.assertIn("One exact, low-impact request runs at once", result.stdout)
         self.assertIn("acts only on a typed yes", result.stdout)
+        self.assertIn("KILIX_ASK_CONFIRM=always asks every time", result.stdout)
         self.assertIn("unsure route still does not run", result.stdout)
         self.assertEqual(self.calls(), [])
 

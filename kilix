@@ -48,7 +48,7 @@
 #   ./kilix pdf [PDF]          # install/run pinned PDF-to-Markdown conversion
 #   ./kilix speak [TEXT...]    # read a pane, or the given text, aloud
 #   ./kilix dictate           # recognize one spoken utterance
-#   ./kilix ask [--yes] [REQUEST] # route a plain request to Needle; --yes skips the prompt
+#   ./kilix ask [--yes] [REQUEST] # route a plain request to Needle; --yes skips any prompt
 #   ./kilix weather CITY     # current conditions for a named city
 #   ./kilix grammar [args]   # explicit system grammar in this pane
 #   ./kilix needle [args]    # Needle prompt in this pane
@@ -3712,10 +3712,11 @@ case "${1:-}" in
     esac
     exec bash "$@" ;;
   ask)
-    # City weather is a read-only lookup. Other requests go to Needle, which shows the
-    # route and the plan and acts only on a typed yes; an unsure route never
-    # offers one. --yes skips that prompt and still does not run a refusal or an
-    # unsure route. Voice adds a transcript to correct before routing; it never
+    # City weather is a read-only lookup. Other requests go to Needle, which runs
+    # one exact, low-impact request at once and shows the plan and asks before
+    # the others; an unsure route never offers one. KILIX_ASK_CONFIRM=always
+    # asks every time. --yes answers in advance and still does not run a refusal
+    # or an unsure route. Voice adds a transcript to correct before routing; it never
     # removes a confirmation, so it cannot be combined with --yes. --repl stays
     # after each answer, including a refusal, until exit, quit, or EOF. First
     # use installs Needle when this terminal can answer. No command model is
@@ -3832,7 +3833,9 @@ case "${1:-}" in
         -h|--help|help)
           echo "$_ask_usage"
           echo "routes one plain request to the Needle job that runs it (panes, apps,"
-          echo "agents, files or system), shows the plan, and acts only on a typed yes."
+          echo "agents, files or system). One exact, low-impact request runs at once;"
+          echo "for anything else it shows the plan and acts only on a typed yes."
+          echo "KILIX_ASK_CONFIRM=always asks every time. Start with preview: to see the plan only."
           echo "--yes acts without that prompt. A refusal or an unsure route still does not run."
           echo "Weather questions fetch conditions and forecasts directly, without a model."
           echo "With no city named, they use the ZIP saved for the Weather widget:"
@@ -3867,7 +3870,7 @@ case "${1:-}" in
           echo "  kilix ask \"what agents are running?\""
           echo "  kilix ask \"what's the shortcut for a new tab?\""
           echo "  kilix ask \"what can you do?\"   lists every kind of question"
-          echo "  --yes    act without the yes/no prompt; not with --voice"
+          echo "  --yes    act without any yes/no prompt; not with --voice"
           echo "  --voice  dictate the request; the transcript can be edited first"
           echo "  --repl   stay and ask again until exit, quit, or the end of input"
           echo "  --hold   wait for Enter before returning, so a tab stays readable"

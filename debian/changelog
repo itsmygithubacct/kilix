@@ -1,3 +1,9 @@
+kilix (0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb2+help2+zell1+puzzllm1+zell2+agents1+camera2+ask1+handoff1+ask2) UNRELEASED; urgency=medium
+
+  * Describe when Ask runs a request without a question.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Tue, 22 Dec 2026 08:21:00 +0000
+
 kilix (0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb2+help2+zell1+puzzllm1+zell2+agents1+camera2+ask1+handoff1) UNRELEASED; urgency=medium
 
   * Reopen a session receipt replaced during a read. Check the new
