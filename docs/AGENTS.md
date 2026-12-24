@@ -46,9 +46,11 @@ Inspect the result and verify the work before reporting success.
 
 For a plain-language launch, use
 `kilix grammar agents --dry-run 'start a Codex subagent named lint here to review the diff'`.
-Remove `--dry-run` to act. The same request works with
-`kilix-needle agents --baseline` and the `kilix_agents_plan` and
-`kilix_agents_act` tools. Subagent requests always create a fresh session.
+To act, an agent replaces `--dry-run` with `--agent`. Without `--agent`, the
+launch waits for a person to answer yes, and `--yes` does not replace that
+answer. The same request works with `kilix-needle agents --baseline` and the
+`kilix_agents_plan` and `kilix_agents_act` tools, which need no flag.
+Subagent requests always create a fresh session.
 
 Use `agent-session` for a fresh run with a private run directory, a batch
 of briefs, or a Kilix pane. It defaults to a headless run in Kilix.
