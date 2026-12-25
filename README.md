@@ -231,7 +231,7 @@ detaches, and the next Kilix reopens detached sessions under their old titles.
 The broker also logs the pane's output, which `kilix transcript clean` replays
 on a virtual screen with `kilix-transcript-clean`.
 
-**Content catalog.** The `kilix-content` submodule at `40feb732` lists
+**Content catalog.** The `kilix-content` submodule at `9a3d09f9` lists
 39 applications, 17 games, 2 tools and 48 model assets in
 `src/kilix_content/catalog/plebian.json`. PuzzLLM has its own checkout so
 it can use a different game SDK from Chess Bash and the other existing games.
