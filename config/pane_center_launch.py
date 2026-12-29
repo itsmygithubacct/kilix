@@ -46,7 +46,8 @@ def main(argv: list[str] | None = None) -> int:
             require_pane_local()
         except SharedServerError:
             # A shared Codex server can say which terminal, not which pane.
-            if not args or args[0] not in {'list', 'ls'}:
+            # Other options of the list, such as --lines, print the panes' text.
+            if args[:1] not in (['list'], ['ls']) or set(args[1:]) - {'--json'}:
                 raise
             listing_environment()       # or its refusal, with this type's code
             listing = True

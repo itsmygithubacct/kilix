@@ -130,11 +130,12 @@ server, which may differ from the current UI. Kilix refuses that route even if
 its engine is still live. Only lists work there: `kilix panes list`,
 `kilix pane list`, `kilix ls` and `kilix agent-control list` show the Kilix that
 every open Codex pane is in, and mark no pane as yours. They are refused when
-Codex is open in two running Kilix, in tmux, or outside Kilix. To read or use a
-pane, run `codex --no-daemon` in the intended pane; managed interactive Codex
-launches add this flag. Use `pane:ID` or `tab:ID` where supported; agent-control
-takes numeric IDs. `kilix pane` also accepts a unique title. Identify agents by process and cwd, since titles change. Avoid
-accidental self-input or self-close.
+Codex is open in two running Kilix, in tmux, or outside Kilix, and `kilix panes
+list` takes no option there but `--json`. To read or use a pane, run
+`codex --no-daemon` in the intended pane; managed interactive Codex launches add
+this flag. Use `pane:ID` or `tab:ID` where supported; agent-control takes
+numeric IDs. `kilix pane` also accepts a unique title. Identify agents by
+process and cwd, since titles change. Avoid accidental self-input or self-close.
 
 ## Panes and tabs
 

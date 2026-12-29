@@ -111,9 +111,13 @@ class RouteTests(Fixture):
             for name in ('KITTY_WINDOW_ID', 'KITTY_PTY_BROKER_SESSION', 'KILIX_RC_PASSWORD'):
                 self.assertNotIn(name, environment)
             # The interactive center and everything that names a pane need the caller.
-            for arguments in ([], ['dump', '3'], ['send', '3', 'text'], ['close', '3']):
+            # So does the text of the panes, which the list can print too.
+            for arguments in ([], ['dump', '3'], ['send', '3', 'text'], ['close', '3'],
+                              ['list', '--lines', '5'], ['list', '--lines=5'], ['ls', '-n5'],
+                              ['list', '--screen'], ['list', '--json', '--li', '5'], ['--json', 'list']):
                 with self.subTest(arguments=arguments), mock.patch.dict(os.environ, env, clear=True), \
                         mock.patch.object(launch.os, 'execvpe') as execute, \
+                        contextlib.redirect_stdout(io.StringIO()), \
                         contextlib.redirect_stderr(io.StringIO()) as refusal:
                     self.assertEqual(launch.main(arguments), 1)
                     execute.assert_not_called()
