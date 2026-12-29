@@ -16,7 +16,7 @@ KILIX_NVR_ALLOW_MUTABLE_REF="${KILIX_NVR_ALLOW_MUTABLE_REF:-0}"
 # resolves it — a first-use download and an existing checkout alike — so a moved
 # pin reaches machines that already have the component. Set
 # KILIX_NVR_KEEP_EXISTING_CHECKOUT=1 to work from a checkout as it is.
-KILIX_NVR_DEFAULT_REF=c9b5c0cc27d377c06e29dbd9405b219e7a19e6f9
+KILIX_NVR_DEFAULT_REF=fbc5f61b3480a91a1850b34399064fcc43faa224
 
 die() { printf 'kilix nvr: %s\n' "$*" >&2; exit 1; }
 log() { printf 'kilix nvr: %s\n' "$*" >&2; }
@@ -69,7 +69,7 @@ esac
 
 for command in git make cc python3; do
   command -v "$command" >/dev/null 2>&1 \
-    || die "$command is required (install git, make, a C compiler, and sqlite3 and zlib development headers)"
+    || die "$command is required (install git, make, a C compiler, and the SQLite, OpenSSL, libpng and zlib development headers)"
 done
 
 explicit_ref="${KILIX_NVR_REF:-}"
@@ -116,12 +116,14 @@ build_checkout() {
   # so the closure is resolved before anything is compiled. A trusted
   # packaged tree is not a Git checkout and must already carry it.
   if git -C "$directory" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git -C "$directory" submodule update --init --recursive >&2 \
+    # Walk every dependency pinned by this tree. Limit each fetch to its
+    # own repository so a nested fetch also follows the selected tree.
+    git -C "$directory" -c fetch.recurseSubmodules=false submodule update --init --recursive >&2 \
       || die "could not prepare the pinned kilix-nvr module closure"
   fi
   log "building $directory"
   make --no-print-directory -C "$directory" >&2 \
-    || die "build failed (install a C toolchain and zlib development headers)"
+    || die "build failed (it needs: sudo apt install build-essential libsqlite3-dev libssl-dev libpng-dev zlib1g-dev)"
   if [ ! -f "$binary" ] || [ -L "$binary" ] || [ ! -x "$binary" ]; then
     die "build did not produce a regular executable: $binary"
   fi
@@ -133,7 +135,9 @@ checkout_ref() {
        && [ -n "$(git -C "$directory" status --porcelain --untracked-files=normal 2>/dev/null)" ]; then
     die "ref checkout refused because $directory has local modifications"
   fi
-  git -C "$directory" fetch --no-tags origin "$ref" >&2 \
+  # Git can otherwise fetch obsolete submodule commits from intermediate
+  # revisions during an upgrade. build_checkout resolves the selected pins.
+  git -C "$directory" fetch --no-tags --no-recurse-submodules origin "$ref" >&2 \
     || die "could not fetch KILIX_NVR_REF=$ref"
   target="$(git -C "$directory" rev-parse --verify 'FETCH_HEAD^{commit}' 2>/dev/null)" \
     || die "KILIX_NVR_REF did not resolve to a commit"
