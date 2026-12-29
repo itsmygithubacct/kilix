@@ -54,7 +54,7 @@ Environment:
   KILIX_YAMNET_DIR   where the self-contained runtime lives
   KILIX_YAMNET_MODEL existing matching model copy (catalog agreement still required)
   KILIX_YAMNET_WHEELHOUSE local wheel directory (optional)
-  KILIX_SOUND_REF    exact provider commit (defaults to the selected pin)
+  KILIX_SOUND_REF    exact provider commit (defaults to the two selected sources)
   KILIX_SOUND_PYTHON compatible Python on PATH after relocation
   KILIX_UV           package installer; python -m pip when it is not found
 EOF

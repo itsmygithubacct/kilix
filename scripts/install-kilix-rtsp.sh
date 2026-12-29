@@ -16,7 +16,7 @@ KILIX_RTSP_ALLOW_MUTABLE_REF="${KILIX_RTSP_ALLOW_MUTABLE_REF:-0}"
 # resolves it — a first-use download and an existing checkout alike — so a moved
 # pin reaches machines that already have the component. Set
 # KILIX_RTSP_KEEP_EXISTING_CHECKOUT=1 to work from a checkout as it is.
-KILIX_RTSP_DEFAULT_REF=bf5128f2575f9b210956da479a7da2be5133fe8c
+KILIX_RTSP_DEFAULT_REF=23a539888af7f675300ebc17898bccc2b212c0d0
 
 die() { printf 'kilix rtsp: %s\n' "$*" >&2; exit 1; }
 log() { printf 'kilix rtsp: %s\n' "$*" >&2; }
@@ -69,7 +69,7 @@ esac
 
 for command in git make cc; do
   command -v "$command" >/dev/null 2>&1 \
-    || die "$command is required (install git, make, a C compiler, and zlib development headers)"
+    || die "$command is required (install git, make, a C compiler, and the OpenSSL and zlib development headers)"
 done
 
 explicit_ref="${KILIX_RTSP_REF:-}"
@@ -91,12 +91,14 @@ build_checkout() {
   # a missing source, so the closure is resolved before anything is compiled.
   # A trusted packaged tree is not a Git checkout and must already carry it.
   if git -C "$directory" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git -C "$directory" submodule update --init --recursive >&2 \
+    # Limit each fetch to its own repository so a nested fetch also follows
+    # the selected tree.
+    git -C "$directory" -c fetch.recurseSubmodules=false submodule update --init --recursive >&2 \
       || die "could not prepare the pinned kilix-rtsp module closure"
   fi
   log "building $directory"
   make --no-print-directory -C "$directory" >&2 \
-    || die "build failed (install a C toolchain and zlib development headers)"
+    || die "build failed (it needs: sudo apt install build-essential libssl-dev zlib1g-dev)"
   if [ ! -f "$binary" ] || [ -L "$binary" ] || [ ! -x "$binary" ]; then
     die "build did not produce a regular executable: $binary"
   fi
@@ -108,7 +110,9 @@ checkout_ref() {
        && [ -n "$(git -C "$directory" status --porcelain --untracked-files=normal 2>/dev/null)" ]; then
     die "ref checkout refused because $directory has local modifications"
   fi
-  git -C "$directory" fetch --no-tags origin "$ref" >&2 \
+  # Git can otherwise fetch obsolete submodule commits from intermediate
+  # revisions during an upgrade. build_checkout resolves the selected pins.
+  git -C "$directory" fetch --no-tags --no-recurse-submodules origin "$ref" >&2 \
     || die "could not fetch KILIX_RTSP_REF=$ref"
   target="$(git -C "$directory" rev-parse --verify 'FETCH_HEAD^{commit}' 2>/dev/null)" \
     || die "KILIX_RTSP_REF did not resolve to a commit"

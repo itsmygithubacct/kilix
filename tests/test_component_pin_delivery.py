@@ -196,12 +196,17 @@ class ExistingCheckoutTests(unittest.TestCase):
                    {"Makefile": makefile}, "build/kilix-nvr",
                    "/build/\n", "kilix-nvr")
 
-    def test_nvr_update_needs_only_the_selected_submodule_commits(self):
+    def test_camera_updates_need_only_the_selected_submodule_commits(self):
+        for name, prefix in (("kilix-nvr", "KILIX_NVR"), ("kilix-rtsp", "KILIX_RTSP")):
+            with self.subTest(component=name):
+                self._selected_submodules(name, prefix)
+
+    def _selected_submodules(self, name, prefix):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td).resolve()
             makefile = ("all:\n\tmkdir -p build\n"
-                        "\tcp stream/marker build/kilix-nvr\n"
-                        "\tchmod +x build/kilix-nvr\n")
+                        f"\tcp stream/marker build/{name}\n"
+                        f"\tchmod +x build/{name}\n")
             origin, _, _ = self._origin(tmp, {"Makefile": makefile}, "/build/\n")
             (tmp / "library").mkdir()
             library, _, _ = self._origin(tmp / "library", {}, "")
@@ -209,7 +214,7 @@ class ExistingCheckoutTests(unittest.TestCase):
                 "-q", str(library), "stream", cwd=origin)
             git("commit", "-qm", "installed stream", cwd=origin)
             old = git("rev-parse", "HEAD", cwd=origin)
-            checkout = self._checkout(tmp, origin, old, "kilix-nvr")
+            checkout = self._checkout(tmp, origin, old, name)
             git("-c", "protocol.file.allow=always", "submodule", "update",
                 "--init", cwd=checkout)
 
@@ -226,16 +231,16 @@ class ExistingCheckoutTests(unittest.TestCase):
             current = git("rev-parse", "HEAD", cwd=origin)
 
             def update(ref):
-                installer = stage_installer("install-kilix-nvr.sh", "KILIX_NVR",
+                installer = stage_installer(f"install-{name}.sh", prefix,
                                             ref, tmp / "install")
-                return self._run(installer, tmp, checkout, origin, "KILIX_NVR",
+                return self._run(installer, tmp, checkout, origin, prefix,
                                  GIT_ALLOW_PROTOCOL="file")
 
             result = update(current)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(git("rev-parse", "HEAD", cwd=checkout), current)
             self.assertEqual(git("rev-parse", "HEAD", cwd=checkout / "stream"), selected)
-            binary = checkout / "build/kilix-nvr"
+            binary = checkout / "build" / name
             self.assertIn("# selected", binary.read_text())
 
             # A missing commit at the target itself must still stop the update.

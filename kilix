@@ -5148,8 +5148,8 @@ sys.exit(0 if ready else 1)
           echo "usage: $_self nvr [--install-only|--force-install] [ARGS...]"
           echo "records cameras, finds what moved, keeps what mattered"
           echo
-          echo "  $_self nvr add NAME             onboard one; everything off"
-          echo "  $_self nvr set NAME record=continuous motion=on"
+          echo "  $_self nvr add NAME             onboard one; records all the time"
+          echo "  $_self nvr set NAME record=motion audio=off"
           echo "  $_self nvr cameras              what each one is doing"
           echo "  $_self nvr watch NAME           run it, and say what it sees"
           echo "  $_self nvr events               what happened"
@@ -5158,8 +5158,14 @@ sys.exit(0 if ready else 1)
           echo "  $_self nvr prune --dry-run      apply retention"
           echo
           echo "Cameras come from kilix-rtsp's cameras.conf; this stores"
-          echo "only what to do with them.  A new camera does nothing until"
-          echo "told otherwise."
+          echo "only what to do with them.  While the recorder runs, a new"
+          echo "camera records video and sound all the time and keeps them"
+          echo "for 14 days.  Change that with record=, audio= and"
+          echo "retain_days=; record=off keeps no footage."
+          echo
+          echo "An rtsps:// camera whose certificate no public authority"
+          echo "signed needs tls_pin, tls_ca or tls = insecure in"
+          echo "cameras.conf.  Until then it is refused."
           exit 0 ;;
         --) shift; break ;;
         *) break ;;
@@ -5189,6 +5195,8 @@ sys.exit(0 if ready else 1)
           echo "Cameras live in a config file outside this repository, at"
           echo "$HOME/.local/gpu_terminal/kilix-rtsp/config/cameras.conf, which"
           echo "holds credentials and is refused unless it is mode 0600."
+          echo "An rtsps:// camera whose certificate no public authority"
+          echo "signed also needs tls_pin, tls_ca or tls = insecure there."
           exit 0 ;;
         --) shift; break ;;
         *) break ;;
