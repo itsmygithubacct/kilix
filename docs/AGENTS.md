@@ -127,10 +127,13 @@ caller; the tool runner can belong to a different pane from the visible agent UI
 `KITTY_WINDOW_ID` identifies the caller only when inherited through that pane's
 own processes. A shared Codex app-server retains the pane that started the
 server, which may differ from the current UI. Kilix refuses that route even if
-its engine is still live. Run `codex --no-daemon` in the intended pane; managed
-interactive Codex launches add this flag. Use `pane:ID` or `tab:ID`
-where supported; agent-control takes numeric IDs. `kilix pane` also accepts a
-unique title. Identify agents by process and cwd, since titles change. Avoid
+its engine is still live. Only lists work there: `kilix panes list`,
+`kilix pane list`, `kilix ls` and `kilix agent-control list` show the Kilix that
+every open Codex pane is in, and mark no pane as yours. They are refused when
+Codex is open in two running Kilix, in tmux, or outside Kilix. To read or use a
+pane, run `codex --no-daemon` in the intended pane; managed interactive Codex
+launches add this flag. Use `pane:ID` or `tab:ID` where supported; agent-control
+takes numeric IDs. `kilix pane` also accepts a unique title. Identify agents by process and cwd, since titles change. Avoid
 accidental self-input or self-close.
 
 ## Panes and tabs
@@ -443,13 +446,15 @@ directory, or another process's credentials. A shared-server refusal requires a
 pane-local client, not a `--caller-pane` override.
 
 A supplied broker session requires positive proof from this caller's nearest
-broker `run` ancestor: the executable inode and explicit runtime/session must
-match. A conflicting or unverified owner is refused before helper credentials
-or RPC, including when another live pane owns the supplied session. Replacing
-the executable while its old process survives makes this association unavailable;
-it does not authorize another helper or an outer broker. An update that rebuilds
-the broker does this to every pane that was already open. The refusal then says
-so: use a new tab, or restart Kilix. Process names and argv
+broker `run` ancestor: the executable and explicit runtime/session must
+match. The executable matches when it is the installed file, or was at that path
+and has the same bytes. A conflicting or unverified owner is refused before
+helper credentials or RPC, including when another live pane owns the supplied
+session. Replacing the executable with a different one while its old process
+survives makes this association unavailable; it does not authorize another
+helper or an outer broker. An update with a changed broker does this to every
+pane that was already open. The refusal then says so: use a new tab, or restart
+Kilix. Process names and argv
 can identify a refusal barrier but cannot prove ownership by themselves.
 Recovery never replaces the claim with the ancestor's identity or credentials,
 and the separate shared-server guard remains in force. agent-control's

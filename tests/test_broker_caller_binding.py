@@ -162,10 +162,42 @@ class BrokerCallerBindingTests(Fixture):
                 self.assertRaises(caller_context.BrokerOwnershipUnavailable):
             caller_context.require_pane_local()
 
+    def test_a_broker_replaced_by_an_identical_one_still_proves_its_pane(self):
+        old = Path(f'{self.broker} (deleted)')
+        old.write_bytes(self.broker.read_bytes())
+        (self.owner / 'exe').unlink()
+        (self.owner / 'exe').symlink_to(old)
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            caller_context.require_pane_local()
+        with mock.patch.dict(os.environ, dict(self.env, KITTY_PTY_BROKER_SESSION=SIBLING), clear=True), \
+                self.assertRaises(caller_context.CallerContextError):
+            caller_context.require_pane_local()
+        # The same bytes from another path are not the program of this pane.
+        elsewhere = self.root / 'copy' / f'{self.broker.name} (deleted)'
+        elsewhere.parent.mkdir()
+        elsewhere.write_bytes(self.broker.read_bytes())
+        (self.owner / 'exe').unlink()
+        (self.owner / 'exe').symlink_to(elsewhere)
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+                self.assertRaises(caller_context.BrokerOwnershipUnavailable):
+            caller_context.require_pane_local()
+
+    def test_the_attach_process_of_an_identical_broker_is_a_route(self):
+        old = Path(f'{self.broker} (deleted)')
+        old.write_bytes(self.broker.read_bytes())
+        process = self.proc / '777'
+        process.mkdir()
+        (process / 'exe').symlink_to(old)
+        self.assertTrue(caller_context.runs_program(process, str(self.broker)))
+        old.write_bytes(self.broker.read_bytes() + b'x')
+        self.assertFalse(caller_context.runs_program(process, str(self.broker)))
+        (process / 'exe').unlink()
+        self.assertFalse(caller_context.runs_program(process, str(self.broker)))
+
     def test_a_broker_rebuilt_under_an_open_pane_is_refused_with_the_remedy(self):
         # What /proc shows once an update replaced the binary a broker runs.
         old = Path(f'{self.broker} (deleted)')
-        old.write_bytes(self.broker.read_bytes())
+        old.write_bytes(self.broker.read_bytes() + b'an earlier version')
         (self.owner / 'exe').unlink()
         (self.owner / 'exe').symlink_to(old)
         with mock.patch.dict(os.environ, self.env, clear=True), \

@@ -191,6 +191,23 @@ ROUTE = ("KITTY_LISTEN_ON", "KITTY_WINDOW_ID", "KILIX_RC_PASSWORD_FILE", "KITTY_
 REFRESHED = "_route_refreshed"     # set by connection_values(); never an environment name
 
 
+def listing_values():
+    """A shared Codex server's terminal, for a list of its panes only; or None."""
+    from kilix_sdk.caller_context import (CallerContextError, SharedServerError,
+                                         require_pane_local)
+    from kilix_sdk.frontend_context import listing_environment
+    try:
+        require_pane_local()
+    except SharedServerError:
+        try:
+            return {**listing_environment(), REFRESHED: "1"}
+        except CallerContextError as exc:
+            raise ControlError(str(exc)) from None
+    except CallerContextError:
+        pass            # connection_values decides, and says why
+    return None
+
+
 def connection_values():
     """Recover this pane's connection metadata, rebound to a replacement terminal."""
     values = recovered_values()
@@ -295,8 +312,8 @@ def kitten_path(values, from_socket=True):
 
 
 class Client:
-    def __init__(self, caller_pane=None):
-        values = connection_values()
+    def __init__(self, caller_pane=None, listing=False):
+        values = (listing_values() if listing and not caller_pane else None) or connection_values()
         refreshed = bool(values.pop(REFRESHED, ""))
         socket = values.get("KITTY_LISTEN_ON", "")
         credential = values.get("KILIX_RC_PASSWORD_FILE", "")
@@ -761,7 +778,7 @@ def main(argv=None):
         print(output, end="")
         return 0 if json.loads(output)["status"] == "observed" else 1
     try:
-        client = Client(args.caller_pane)
+        client = Client(args.caller_pane, listing=args.action == "list")
         if args.action == "list":
             result = {"schema": SCHEMA, "caller_pane": client.caller,
                       "panes": [describe(pane) for pane in client.snapshot()]}

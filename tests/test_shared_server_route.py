@@ -104,6 +104,139 @@ class SharedServerRouteTests(Fixture):
         values = self.values(self.environment)
         self.assertEqual(self.route(values), self.route(self.stale))
 
+    # A list of panes needs the terminal, not the calling pane.
+
+    def client_pane(self, pid, session='c' * 16, terminal=20, arguments=('codex',), **replace):
+        """An interactive Codex in a brokered pane of ``terminal``."""
+        env = {**self.stale, **self.broker_identity, 'KITTY_PTY_BROKER_SESSION': session, **replace}
+        self.process(pid, self.kitty, list(arguments), env, parent=pid + 1)
+        (self.proc / f'{pid}/comm').write_text('codex\n')
+        self.process(pid + 1, self.broker, [str(self.broker), '--runtime-dir', str(self.runtime),
+                                            'run', '--id', session, '--', 'codex'], {}, parent=1)
+        (self.proc / f'{pid + 1}/comm').write_text('kitty-pty-broke\n')
+        if terminal:
+            route = {**self.fresh, 'KITTY_PID': str(terminal), 'KITTY_LISTEN_ON': f'unix:@kilix-{terminal}',
+                     'KITTY_WINDOW_ID': str(pid), 'KITTY_PTY_BROKER_SESSION': session}
+            self.process(pid + 2, self.broker, [str(self.broker), '--runtime-dir', str(self.runtime),
+                                                'attach', session], route, parent=terminal)
+
+    def listed(self):
+        """Every list, as a shared server's tool runs it, or the refusals."""
+        done = subprocess.CompletedProcess([], 0, '[]', '')
+        with mock.patch.dict(os.environ, self.environment, clear=True):
+            try:
+                found = frontend_context.listing_environment()
+            except caller_context.SharedServerError as error:
+                found = str(error)
+            with mock.patch.object(panes.subprocess, 'run', return_value=done) as run:
+                try:
+                    self.assertIsNone(panes.snapshot(listing=True).me())
+                except panes.PaneError as error:
+                    self.assertEqual(str(error), found)
+                    run.assert_not_called()
+                else:
+                    self.assertEqual(run.call_args.kwargs['env'], found)
+        try:
+            self.assertEqual(self.route(self.client(self.environment, listing=True).command_env),
+                             self.route(found))
+        except control.ControlError as error:
+            self.assertEqual(str(error), found)
+        return found
+
+    def test_a_list_goes_to_the_kilix_that_holds_every_codex(self):
+        self.client_pane(500)
+        self.client_pane(510, 'd' * 16)
+        found = self.listed()
+        self.assertEqual(self.route(found), {**self.fresh_route(), 'KITTY_WINDOW_ID': None})
+        self.assertEqual(found['KITTY_PID'], '20')
+        for name in ('KITTY_WINDOW_ID', 'KITTY_PTY_BROKER_SESSION', 'KILIX_RC_PASSWORD'):
+            self.assertNotIn(name, found)
+
+    def test_only_a_list_is_answered(self):
+        self.client_pane(500)
+        with mock.patch.dict(os.environ, self.environment, clear=True), \
+                mock.patch.object(panes.subprocess, 'run') as run:
+            for arguments, options in ((['close-window', '--match', 'id:500'], {}), (['launch'], {}),
+                                       (['get-text', '--match', 'id:500'], {}), (['ls'], {}),
+                                       (['ls'], {'via_tty': True})):
+                with self.subTest(arguments=arguments), \
+                        self.assertRaisesRegex(panes.PaneError, 'can only list'):
+                    panes._run(arguments, **options)
+            # A command that reads the list in order to act is refused at the list.
+            for read in (panes.load_state, panes.snapshot, lambda: panes.quad()):
+                with self.subTest(read=read), self.assertRaisesRegex(panes.PaneError, 'can only list'):
+                    read()
+        run.assert_not_called()
+        for options in ({}, {'caller_pane': 3}, {'caller_pane': 3, 'listing': True}):
+            with self.subTest(options=options), self.assertRaisesRegex(control.ControlError, 'can only list'):
+                self.client(self.environment, **options)
+
+    def test_the_pane_that_started_the_server_is_not_the_caller(self):
+        import contextlib, io
+        import remote
+        self.client_pane(500)
+        pane = int(self.environment['KITTY_WINDOW_ID'])
+        done = subprocess.CompletedProcess([], 0, json.dumps([{'id': 1, 'tabs': [{'id': 1, 'windows': [
+            {'id': pane, 'title': 'someone else'}]}]}]), '')
+        for argv in (['pane', 'list'], ['pane', 'list', '--json'], ['tab', 'list'], ['ls', '--panes'], ['ls']):
+            with self.subTest(argv=argv), mock.patch.dict(os.environ, self.environment, clear=True), \
+                    mock.patch.object(panes.subprocess, 'run', return_value=done) as run, \
+                    mock.patch.object(remote, 'load_panes', return_value=panes), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(getattr(remote, 'cmd_' + argv[0])(argv[1:]), 0)
+                run.assert_called_once()
+                self.assertNotIn('KITTY_WINDOW_ID', run.call_args.kwargs['env'])
+                self.assertNotIn('(self)', output.getvalue())
+                self.assertNotIn('"is_self": true', output.getvalue())
+        for argv in (['pane', 'close'], ['pane', 'close', f'pane:{pane}'], ['pane', 'read', f'pane:{pane}'],
+                     ['pane', 'send', 'someone else', 'text'], ['tab', 'close'], ['tab', 'rename', 'x'],
+                     ['tab', 'focus', 'tab:1'], ['tab', 'left'], ['pane', 'quad'],
+                     ['focus', f'pane:{pane}'], ['watch', '--once', f'pane:{pane}']):
+            with self.subTest(argv=argv), mock.patch.dict(os.environ, self.environment, clear=True), \
+                    mock.patch.object(panes.subprocess, 'run', return_value=done) as run, \
+                    mock.patch.object(remote, 'load_panes', return_value=panes), \
+                    contextlib.redirect_stderr(io.StringIO()) as refusal:
+                self.assertNotEqual(getattr(remote, 'cmd_' + argv[0])(argv[1:]), 0)
+                run.assert_not_called()
+                self.assertIn('can only list', refusal.getvalue())
+
+    def test_no_terminal_is_chosen_unless_every_codex_is_in_it(self):
+        self.process(21, self.kitty, ['kitty'], {}, parent=1)
+        self.assertIn('no Codex is open in a Kilix pane', self.listed())
+        self.client_pane(500)
+        for name, pid, options in (
+                ('another Kilix', 510, {'session': 'd' * 16, 'terminal': 21}),
+                ('no terminal shows it', 520, {'session': 'e' * 16, 'terminal': None}),
+                ('outside a pane', 530, {'session': 'f' * 16, 'KITTY_PTY_BROKER_SESSION': ''}),
+                ('the broker of another pane', 540, {'session': '1' * 16, 'KITTY_PTY_BROKER_SESSION': '2' * 16})):
+            with self.subTest(name):
+                self.client_pane(pid, **options)
+                self.assertIsInstance(self.listed(), str)
+                for process in (pid, pid + 1, pid + 2):
+                    if (self.proc / str(process)).exists():
+                        (self.proc / str(process)).rename(self.root / f'ended-{process}')
+                self.assertIsInstance(self.listed(), dict)
+
+    def test_codex_that_cannot_be_a_client_does_not_matter(self):
+        self.client_pane(500)
+        for pid, arguments in ((510, ('codex', '--no-daemon')), (520, ('codex', 'exec', '-')),
+                               (530, ('codex', 'app-server', 'daemon')), (540, ('codex', 'mcp-server'))):
+            self.client_pane(pid, f'{pid:016x}', None, arguments)
+        self.assertIsInstance(self.listed(), dict)
+
+    def test_the_route_helper_names_no_pane_and_only_when_asked(self):
+        import contextlib, io
+        import frontend_route
+        self.client_pane(500)
+        for arguments, status in ((['--listing'], 0), ([], 3), (['--other'], 3)):
+            with self.subTest(arguments=arguments), mock.patch.dict(os.environ, self.environment, clear=True), \
+                    mock.patch.object(frontend_route.sys, 'argv', ['frontend_route.py', *arguments]), \
+                    contextlib.redirect_stdout(io.StringIO()) as output, \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(frontend_route.main(), status)
+            names = [line.split('=')[0] for line in output.getvalue().splitlines()]
+            self.assertEqual(names, [n for n in frontend_route.ROUTE if n != 'KITTY_WINDOW_ID'] if not status else [])
+
     def test_global_options_before_app_server_cannot_hide_the_boundary(self):
         self.set_command('codex', '-c', 'setting=true', 'app-server', '--listen=unix://')
         with self.assertRaises(caller_context.CallerContextError):
@@ -174,7 +307,8 @@ raise SystemExit(subprocess.call([sys.executable, "-c", sys.argv[2]]))
 '''
         check = '''import json
 import agent_control
-from kilix_sdk import panes
+from kilix_sdk import frontend_context, panes
+frontend_context._codex_clients = list      # not the Codex of whoever runs this test
 result = []
 for operation in (lambda: agent_control.Client().run(["ls"]), panes.load_state):
     try:

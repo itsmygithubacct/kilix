@@ -13,7 +13,8 @@ import sys
 import time
 
 from agent_control import Client, ControlError, recovered_values
-from kilix_sdk.caller_context import CallerContextError, require_pane_local
+from kilix_sdk.caller_context import CallerContextError, SharedServerError, require_pane_local
+from kilix_sdk.frontend_context import listing_environment
 
 
 def command() -> list[str]:
@@ -40,22 +41,33 @@ def main(argv: list[str] | None = None) -> int:
             selected = command()
             os.execvpe(selected[0], [*selected, *args], dict(os.environ))
             return 0
-        require_pane_local()
-        expected_broker = recovered_values().get('KITTY_PTY_BROKER_SESSION')
+        listing = False
+        try:
+            require_pane_local()
+        except SharedServerError:
+            # A shared Codex server can say which terminal, not which pane.
+            if not args or args[0] not in {'list', 'ls'}:
+                raise
+            listing_environment()       # or its refusal, with this type's code
+            listing = True
+        expected_broker = None if listing else recovered_values().get('KITTY_PTY_BROKER_SESSION')
         # Client recovers stripped MCP metadata only from matching ancestors,
         # refuses shared-server ancestry, refreshes an orphaned broker's exact
         # attach route, and validates the private credential file.
-        client = Client()
+        client = Client(listing=listing)
         # A reachable socket alone does not prove it is still this pane's
         # frontend. Verify the recovered caller/broker against an authenticated
         # live listing before letting the toolkit inspect any recording.
         client.deadline = time.monotonic() + 3
-        client.resolve(client.caller, expected=expected_broker)
+        if not listing:
+            client.resolve(client.caller, expected=expected_broker)
         environment = dict(client.command_env)
         environment['KILIX_KITTEN'] = client.command[0]
         # The toolkit reads this file itself. An old plaintext override must
         # not win over the credential belonging to the recovered frontend.
         environment.pop('KILIX_RC_PASSWORD', None)
+        if listing:         # the server's own pane is not the caller
+            environment.pop('KITTY_PTY_BROKER_SESSION', None)
         selected = command()
         os.execvpe(selected[0], [*selected, *args], environment)
     except (ControlError, CallerContextError, OSError, ValueError) as error:
