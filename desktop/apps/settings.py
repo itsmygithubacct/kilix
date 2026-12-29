@@ -884,6 +884,7 @@ class SettingsWin(wm.Window):
 
     def _reload_live(self):
         kitten = self.desk.shell._kitten()
+        self.desk.shell.refresh_route()
         if kitten and os.environ.get("KITTY_LISTEN_ON"):
             try:
                 r = subprocess.run([kitten, "@", "action", "load_config_file"],

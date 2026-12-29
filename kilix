@@ -2942,6 +2942,32 @@ _kilix_voice_doctor() {
        | tr '\n' ' ' || echo unavailable)"
 }
 
+# The PTY broker keeps a pane running while Kilix restarts, and the pane keeps
+# the exited terminal's socket, window and public key. Take the current ones
+# before asking the terminal for anything on this pane's behalf. Costs one
+# readlink while the terminal that opened the pane is still running. A refusal
+# (tmux, a shared Codex server) leaves the route alone and says why.
+_kilix_refresh_route() {
+  local line reason
+  [ -n "${KITTY_LISTEN_ON:-}" ] || return 0
+  if [[ "${KITTY_PID:-}" =~ ^[0-9]+$ ]]; then
+    case "$(readlink -- "/proc/$KITTY_PID/exe" 2>/dev/null)" in
+      */kitty|*/"kitty (deleted)") return 0 ;;
+    esac
+  fi
+  if ! line="$(python3 -I -B "$KILIX_HOME/config/frontend_route.py" 2>&1)"; then
+    reason="${line##*$'\n'}"
+    echo "kilix: this pane's terminal has exited, and its new one could not be confirmed: $reason" >&2
+    return 0
+  fi
+  while IFS= read -r line; do
+    case "$line" in
+      KITTY_PID=*|KITTY_WINDOW_ID=*|KITTY_LISTEN_ON=*|KITTY_PUBLIC_KEY=*|KILIX_RC_PASSWORD_FILE=*)
+        export "${line?}" ;;
+    esac
+  done <<<"$line"
+}
+
 # Read a live pane through the allowlisted `get-text`, exactly as `kilix watch`
 # does. A missing engine is not worth a build here: with no kilix running there
 # is no pane to read, so speaking must never trigger one.
@@ -2962,8 +2988,10 @@ _kilix_voice_pane_text() {
     echo "kilix speak: no live kilix remote-control socket (run this inside kilix, or pass the text to speak)" >&2
     return 1
   }
+  # A number given here can come from before a restart and belong to another
+  # pane now, so it goes to the terminal it was given for or nowhere.
   target="$pane"
-  [ -n "$target" ] || target="${KITTY_WINDOW_ID:-}"
+  [ -n "$target" ] || { _kilix_refresh_route; target="${KITTY_WINDOW_ID:-}"; }
   [ -n "$target" ] || {
     echo "kilix speak: no pane to read (pass --pane ID, or run this inside a kilix pane)" >&2
     return 1
@@ -3428,7 +3456,8 @@ case "${1:-}" in
                "git -C \"$KILIX_HOME\" submodule update --init third_party/kilix-transcript-clean" >&2
           exit 1
         }
-        KITTY_PTY_BROKER_TRANSCRIPT_DIR="$_tr_dir" \
+        # --pane looks the number up in a list that the caller does not see.
+        KITTY_PTY_BROKER_TRANSCRIPT_DIR="$_tr_dir" KILIX_PANES_UNSEEN=1 \
           PYTHONPATH="$_tr_clean${PYTHONPATH:+:$PYTHONPATH}" \
           exec python3 -m kilix_transcript_clean "$@" ;;
       show|cat)
@@ -6515,6 +6544,7 @@ _kilix_screen_size_write_config() {
 
 _kilix_screen_size_apply_live() {
   _size="$1"
+  _kilix_refresh_route
   if [ -n "${KITTY_LISTEN_ON:-}" ] && [ -x "$KITTEN" ]; then
     "$KITTEN" @ action load_config_file >/dev/null 2>&1 || true
     "$KITTEN" @ set-font-size --all "$_size" >/dev/null 2>&1 || true
@@ -6882,6 +6912,7 @@ if [ "${1:-}" = "open-url" ] || [ "${1:-}" = "browse" ]; then
     # exits and the shell returns to its prompt (hidden under the overlay
     # until it is closed). The overlay re-enters this launcher with
     # KILIX_IN_OVERLAY=1, taking the in-place branch below.
+    _kilix_refresh_route
     exec "$KITTEN" @ --password-file "$KILIX_RC_PASSWORD_FILE" \
       launch --type=overlay --cwd=current --self \
       --env KILIX_IN_OVERLAY=1 --env "KILIX_STREAM=${KILIX_STREAM:-}" \
@@ -7034,6 +7065,7 @@ if [ "${1:-}" = "desktop" ]; then
   fi
   if [ -z "${KILIX_IN_OVERLAY:-}" ] && [ -n "${KITTY_WINDOW_ID:-}" ] \
        && [ -n "${KITTY_LISTEN_ON:-}" ] && [ -x "$KITTEN" ]; then
+    _kilix_refresh_route
     # Only one instance of the selected desktop at a time: if it is already
     # running in this kitty, switch to it instead of opening a duplicate.
     # Kitty's match sees the launch command rather than every child, so inspect
@@ -7219,6 +7251,7 @@ if [ "${1:-}" = "mux" ]; then
     if mkdir -p "$_rundir"; then chmod 700 "$_rundir" 2>/dev/null || true; fi
     _sock="$_rundir/tmux.sock"
     _kilix_register_tmux_server "$_sock"
+    _kilix_refresh_route
     exec python3 -B "$KILIX_HOME/config/tmux_native.py" open \
       --name "$_mux_name" \
       --socket "$_sock" \
@@ -7226,6 +7259,7 @@ if [ "${1:-}" = "mux" ]; then
   fi
   if [ -z "${KILIX_IN_OVERLAY:-}" ] && [ -n "${KITTY_WINDOW_ID:-}" ] \
        && [ -n "${KITTY_LISTEN_ON:-}" ] && [ -x "$KITTEN" ]; then
+    _kilix_refresh_route
     exec "$KITTEN" @ --password-file "$KILIX_RC_PASSWORD_FILE" \
       launch --type=tab --cwd=current --self --tab-title "mux:$_mux_name" \
       --env KILIX_IN_OVERLAY=1 --env KILIX_STREAM=1 -- "$_self" serve "$_mux_name"
@@ -7244,6 +7278,7 @@ if [ "${1:-}" = "screensaver" ]; then
   # it can be dismissed with a click and reveals the shell underneath.
   if [ -z "${KILIX_IN_OVERLAY:-}" ] && [ -n "${KITTY_WINDOW_ID:-}" ] \
        && [ -n "${KITTY_LISTEN_ON:-}" ] && [ -x "$KITTEN" ]; then
+    _kilix_refresh_route
     exec "$KITTEN" @ --password-file "$KILIX_RC_PASSWORD_FILE" \
       launch --type=overlay --cwd=current --self \
       --env KILIX_IN_OVERLAY=1 -- "$_self" screensaver "$@"

@@ -17,6 +17,8 @@ import subprocess
 
 from PIL import Image
 from kilix_sdk import content as kilix_content
+from kilix_sdk import frontend_context
+from kilix_sdk.caller_context import CallerContextError
 
 import icons
 import recycle
@@ -531,7 +533,17 @@ class Shell:
                 return cand
         return None
 
+    def refresh_route(self):
+        """Follow this pane to the terminal that replaced the one it opened in."""
+        if not os.environ.get("KITTY_LISTEN_ON"):
+            return
+        try:
+            frontend_context.refresh()
+        except CallerContextError:
+            pass        # not provably our pane (tmux, say); keep the route
+
     def _kitten_remote(self, kitten, command):
+        self.refresh_route()
         argv = [kitten, "@"]
         password_file = os.environ.get("KILIX_RC_PASSWORD_FILE")
         if password_file:
