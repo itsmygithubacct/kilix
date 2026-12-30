@@ -16,8 +16,13 @@ kilix (0.2.4) UNRELEASED; urgency=medium
     open Codex panes are in one Kilix. Reading or using a pane is still refused.
   * Keep the pane commands working in open panes when an update or a rebuild
     replaces the pane broker with an identical one.
+  * Open a typed app command in a tab when its menu entry starts another file
+    than the command does, as Telegram's own installer sets it up. Do the same
+    for a well-known app that was installed after login.
+  * Wait up to 30 seconds, not 5, for the window manager of an app's tab, so
+    apps also start on a slow or busy computer.
 
- -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Tue, 29 Dec 2026 00:57:21 +0000
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Wed, 30 Dec 2026 10:46:52 +0000
 
 kilix (0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb2+help2+zell1+puzzllm1+zell2+agents1+camera2+ask1+handoff1+ask2) UNRELEASED; urgency=medium
 

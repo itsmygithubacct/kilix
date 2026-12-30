@@ -96,6 +96,13 @@ if [ "$_kilix_run_aliases" = 1 ]; then
             [ -n "$_kilix_app" ] && _kilix_apps+=("$_kilix_app")
         done < <("$_kilix_python" "$_kilix_gui_catalog" 2>/dev/null)
     fi
+    # These answer the shell that starts them, with an exit status, an event or
+    # a list on the terminal; a tab would return at once and drop the answer. So
+    # a session with launchers adds no alias for them. Its own launchers, such
+    # as those for two QEMU commands, still count.
+    _kilix_direct_apps=" "
+    [ -z "${KILIX_GUI_ROUTE_BIN:-}" ] \
+        || _kilix_direct_apps=" editres feh qemu-system-aarch64 qemu-system-arm qemu-system-i386 qemu-system-x86_64 xev xfd xfontsel xmessage zenity "
     read -r -a _kilix_extra_apps <<< "${KILIX_RUN_ALIAS_APPS:-}"
     _kilix_apps+=("${_kilix_extra_apps[@]}")
     read -r -a _kilix_excluded_apps <<< "${KILIX_RUN_ALIAS_EXCLUDE_APPS:-}"
@@ -115,6 +122,11 @@ if [ "$_kilix_run_aliases" = 1 ]; then
         # Terminal media players must stay in the calling pane. Their desktop
         # entries can otherwise reintroduce the GUI wrapper through discovery.
         case "$_kilix_app" in kilix|kitty|kitten|mpv|kilix-mpv|kilix-video) continue ;; esac
+        # Cheap tests first: every new shell runs this for each name.
+        type -P "$_kilix_app" >/dev/null 2>&1 || continue
+        case "$_kilix_direct_apps" in *" $_kilix_app "*)
+            case " ${_kilix_extra_apps[*]} " in *" $_kilix_app "*) ;; *) continue ;; esac ;;
+        esac
         # The session's own launcher wins; this covers well-known commands it
         # has none for, such as an application installed after login.
         if [ -n "${KILIX_GUI_ROUTE_BIN:-}" ] && [ -x "$KILIX_GUI_ROUTE_BIN/$_kilix_app" ]; then
@@ -133,7 +145,7 @@ if [ "$_kilix_run_aliases" = 1 ]; then
             fi
         fi
     done
-    unset _kilix_app _kilix_apps _kilix_bin _kilix_excluded \
+    unset _kilix_app _kilix_apps _kilix_bin _kilix_direct_apps _kilix_excluded \
         _kilix_excluded_app _kilix_excluded_apps _kilix_extra_apps \
         _kilix_gui_catalog _kilix_python _kilix_seen_apps
 fi
