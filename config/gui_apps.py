@@ -177,7 +177,9 @@ def path_links() -> dict[str, set[str]]:
         except OSError:
             continue
         for item in entries:
-            if (item.name in seen or not item.is_file()
+            # isfile, unlike item.is_file, answers False for a link loop or a
+            # link into a private folder.
+            if (item.name in seen or not os.path.isfile(item.path)
                     or not os.access(item.path, os.X_OK)):
                 continue
             seen.add(item.name)
@@ -193,9 +195,10 @@ def path_names(executable: str, links: dict[str, set[str]]) -> set[str]:
     """The path_links commands of a menu entry's program.
 
     Telegram's entry runs /opt/Telegram/Telegram, but people type the
-    telegram-desktop link that points to it.
+    telegram-desktop link that points to it. An entry that names a link itself
+    may choose one of several programs in the same file, so it adds no names.
     """
-    if (not os.path.isabs(executable)
+    if (not os.path.isabs(executable) or os.path.islink(executable)
             or shutil.which(os.path.basename(executable))):
         return set()
     names = links.get(os.path.realpath(executable), set())

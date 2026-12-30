@@ -97,8 +97,9 @@ if [ "$_kilix_run_aliases" = 1 ]; then
         done < <("$_kilix_python" "$_kilix_gui_catalog" 2>/dev/null)
     fi
     # These answer the shell that starts them, with an exit status, an event or
-    # a list on the terminal. A session with launchers has always run them
-    # directly; a tab would return at once and drop the answer.
+    # a list on the terminal; a tab would return at once and drop the answer. So
+    # a session with launchers adds no alias for them. Its own launchers, such
+    # as those for two QEMU commands, still count.
     _kilix_direct_apps=" "
     [ -z "${KILIX_GUI_ROUTE_BIN:-}" ] \
         || _kilix_direct_apps=" editres feh qemu-system-aarch64 qemu-system-arm qemu-system-i386 qemu-system-x86_64 xev xfd xfontsel xmessage zenity "
