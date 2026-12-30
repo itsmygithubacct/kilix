@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -111,6 +112,7 @@ w.chmod(0o755)
         staged = self.root / "install-yamnet.sh"
         staged.write_text(text.replace(line[0], "sound_refs=(%s)" % " ".join(refs)))
         staged.chmod(0o755)
+        shutil.copy2(INSTALLER.with_name("portable.sh"), self.root / "portable.sh")
         del self.env["KILIX_SOUND_REF"]
         return staged
 

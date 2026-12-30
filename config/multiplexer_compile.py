@@ -376,11 +376,13 @@ def build(args, package_plan):
         diagnostic_helper.write_bytes(helper_bytes)
         diagnostic_helper.chmod(0o400)
         search_helpers = {}
-        for name in ('multiplexer_search.py', 'multiplexer_build_guards.py'):
-            raw = read_file(Path(__file__).with_name(name), check=io.check)
+        (driver / 'kilix_sdk').mkdir(mode=0o700)
+        for name in ('multiplexer_search.py', 'multiplexer_build_guards.py', 'kilix_sdk/hostproc.py'):
+            raw = read_file(Path(__file__).parent / name, check=io.check)
             (driver / name).write_bytes(raw)
             (driver / name).chmod(0o400)
             search_helpers[name] = sha(raw)
+        (driver / 'kilix_sdk').chmod(0o500)
         driver.chmod(0o500)
         driver_history = DirectoryHistory(driver, io.check)
         inputs = dict(source_commit=args.commit, source_tree=tree, tools=tools, package=native,
