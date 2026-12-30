@@ -363,7 +363,7 @@ Append the following operation and arguments to that prefix:
 | `read PANE --lines 80` | Read bounded pane output. |
 | `send PANE 'TEXT'` | Send exact literal text with no Enter. |
 | `type PANE 'TEXT'` | Send literal text, then separate Enter. |
-| `type PANE 'TEXT' --wait SECONDS` | Submit and report `exit_code`, or `timeout`. |
+| `type PANE 'TEXT' --wait SECONDS` | Submit and report `exit_code` and `output`, or `timeout`. |
 | `read PANE --since CURSOR` | Rows after a cursor from an earlier read or type. |
 | `key PANE Enter` | Send an explicit key. |
 | `rename SESSION NEW_NAME` | Rename the exact session. |

@@ -2,9 +2,11 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -18,6 +20,7 @@ import tmux_servers  # noqa: E402
 from kilix_sdk import settings  # noqa: E402
 from kilix_tmux import control  # noqa: E402
 
+TMUX, BEFORE = shutil.which('tmux'), dict(os.environ)  # a test of a real server needs them
 FAKE = '''#!/bin/sh
 printf '%s|' "$(basename "$0")" "$@" >> "$FAKE_LOG"
 echo "env=${KILIX_TMUX_PROGRAM-unset}" >> "$FAKE_LOG"
@@ -125,6 +128,32 @@ class TmuxProgramTests(unittest.TestCase):
             tmux_native.ensure_session('/s', '/c', 'kilix-x')
         self.assertEqual([call.args[0][0] for call in run.call_args_list], ['kmux', 'kmux'])
         self.assertNotIn('KILIX_TMUX_PROGRAM', run.call_args_list[1].kwargs['env'])
+
+    @unittest.skipUnless(TMUX, 'tmux unavailable')
+    def test_shells_mark_their_commands_only_with_kmux(self):
+        socket = str(self.root / 'marks.sock')
+        env = dict(BEFORE, HOME=str(self.root), PS1='$ ', TERM='xterm-256color', KILIX_TMUX_PROGRAM=TMUX)
+        for name in ('TMUX', 'PS0', 'PROMPT_COMMAND'):
+            env.pop(name, None)
+
+        def tmux(*args):
+            return subprocess.run([TMUX, '-S', socket, '-f', str(ROOT / 'config/tmux.conf'), *args], env=env,
+                                  capture_output=True, text=True, timeout=10, check=True).stdout
+        tmux('new-session', '-d', '-s', 'marks', 'bash --noprofile --norc')
+        self.addCleanup(subprocess.run, [TMUX, '-S', socket, 'kill-server'], env=env, capture_output=True)
+        kmux = bool(tmux('display-message', '-p', '#{kmux_version}').strip())
+        shown = tmux('show-environment', '-g')
+        self.assertEqual(('PS0=' in shown, 'PROMPT_COMMAND=' in shown), (kmux, kmux))
+        deadline = time.monotonic() + 5
+        while '$' not in tmux('capture-pane', '-p') and time.monotonic() < deadline:
+            time.sleep(.02)
+        with patch.dict(os.environ, env):
+            result = control.dispatch({'operation': 'type', 'socket': socket, 'target': 'marks',
+                                       'text': "printf 'a\\nb'; (exit 5)", 'wait': 5})
+        self.assertTrue(result['ok'], result)
+        data = result['data']
+        self.assertEqual((data['completion'], data['exit_code'], data['output']), ('done', 5, 'a\nb\n'))
+        self.assertEqual('__KT_' in tmux('capture-pane', '-p'), not kmux)
 
     def test_control_uses_the_program_recorded_for_the_server(self):
         socket = str(self.root / 'kmux.sock')
