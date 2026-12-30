@@ -64,7 +64,7 @@ case "${KILIX_RUN_ALIASES:-}" in
            _kilix_run_aliases=0
        fi ;;
 esac
-if [ "$_kilix_run_aliases" = 1 ] && [ -z "${KILIX_GUI_ROUTE_BIN:-}" ]; then
+if [ "$_kilix_run_aliases" = 1 ]; then
     _kilix_source_root="${GPU_TERMINAL_SOURCE_HOME:-$HOME/.local/gpu_terminal/sources}"
     _kilix_bin="$(type -P kilix 2>/dev/null || true)"
     [ -n "$_kilix_bin" ] \
@@ -89,7 +89,9 @@ if [ "$_kilix_run_aliases" = 1 ] && [ -z "${KILIX_GUI_ROUTE_BIN:-}" ]; then
     )
     _kilix_gui_catalog="${BASH_SOURCE[0]%/*}/gui_apps.py"
     _kilix_python="$(type -P python3 2>/dev/null || true)"
-    if [ -n "$_kilix_python" ] && [ -r "$_kilix_gui_catalog" ]; then
+    # A Pleb session already has a launcher on PATH for every catalogue entry.
+    if [ -z "${KILIX_GUI_ROUTE_BIN:-}" ] \
+            && [ -n "$_kilix_python" ] && [ -r "$_kilix_gui_catalog" ]; then
         while IFS= read -r _kilix_app; do
             [ -n "$_kilix_app" ] && _kilix_apps+=("$_kilix_app")
         done < <("$_kilix_python" "$_kilix_gui_catalog" 2>/dev/null)
@@ -113,9 +115,22 @@ if [ "$_kilix_run_aliases" = 1 ] && [ -z "${KILIX_GUI_ROUTE_BIN:-}" ]; then
         # Terminal media players must stay in the calling pane. Their desktop
         # entries can otherwise reintroduce the GUI wrapper through discovery.
         case "$_kilix_app" in kilix|kitty|kitten|mpv|kilix-mpv|kilix-video) continue ;; esac
+        # The session's own launcher wins; this covers well-known commands it
+        # has none for, such as an application installed after login.
+        if [ -n "${KILIX_GUI_ROUTE_BIN:-}" ] && [ -x "$KILIX_GUI_ROUTE_BIN/$_kilix_app" ]; then
+            continue
+        fi
         if [ "$(type -t "$_kilix_app" 2>/dev/null)" = file ]; then
-            # shellcheck disable=SC2139  # expand $_kilix_bin now, by design
-            alias "$_kilix_app"="$(printf '%q run %q' "$_kilix_bin" "$_kilix_app")"
+            # The launcher keeps --version, headless and nested uses direct,
+            # exactly as the session's own launchers do.
+            if [ -n "${KILIX_GUI_ROUTE_BIN:-}" ] && [ -n "$_kilix_python" ]; then
+                # shellcheck disable=SC2139  # expand the paths now, by design
+                alias "$_kilix_app"="$(printf '%q -B %q launch %q %q' "$_kilix_python" \
+                    "${_kilix_gui_catalog%/*}/gui_route.py" "$_kilix_bin" "$(type -P "$_kilix_app")")"
+            else
+                # shellcheck disable=SC2139  # expand $_kilix_bin now, by design
+                alias "$_kilix_app"="$(printf '%q run %q' "$_kilix_bin" "$_kilix_app")"
+            fi
         fi
     done
     unset _kilix_app _kilix_apps _kilix_bin _kilix_excluded \

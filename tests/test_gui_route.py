@@ -89,6 +89,28 @@ class GuiRoute(unittest.TestCase):
         for command in ('lxpolkit', 'python3'):
             self.assertFalse((self.route/command).exists())
 
+    def test_a_link_to_an_app_outside_path_gets_a_launcher(self):
+        app = self.root / 'opt/Telegram/Telegram'
+        app.parent.mkdir(parents=True)
+        app.write_text('#!/bin/sh\nexit 0\n')
+        app.chmod(0o700)
+        (self.bin / 'telegram-desktop').symlink_to(app)
+        (self.bin / 'unrelated').symlink_to(self.bin / 'mpv')
+        (self.bin / 'sh').symlink_to(app)
+        entries = self.root / 'applications'
+        entries.mkdir()
+        entry = entries / 'telegram-desktop.desktop'
+        entry.write_text('[Desktop Entry]\nType=Application\nExec=%s -- %%u\nTerminal=false\n' % app)
+        environment = {**self.env, 'PATH': str(self.bin) + ':/usr/bin:/bin'}
+        with patch.dict(os.environ, environment, clear=True):
+            route = Path(gui_route.prepare(str(self.root), str(self.bin/'kilix')))
+            self.assertTrue((route/'telegram-desktop').exists())
+            self.assertFalse((route/'unrelated').exists())
+            self.assertFalse((route/'sh').exists())
+            entry.write_text(entry.read_text() + 'NoDisplay=true\n')
+            route = Path(gui_route.prepare(str(self.root), str(self.bin/'kilix')))
+            self.assertFalse((route/'telegram-desktop').exists())
+
     def test_exclusion_and_private_modes(self):
         with patch.dict(os.environ, {**self.env, 'PATH': str(self.bin),
                                      'KILIX_RUN_ALIAS_EXCLUDE_APPS': 'evince'}, clear=True), \
