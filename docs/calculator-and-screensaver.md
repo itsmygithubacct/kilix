@@ -20,13 +20,22 @@ keypad.
 ```bash
 kilix screensaver            # matrix digital-rain (the default)
 kilix screensaver matrix     # …or by name
+kilix screensaver flames     # the flames of hell, with a visit from the fire kitten
 ```
 
-Terminal screensavers live in `config/screensavers/` as small, self-contained
-C programs. kilix compiles the one you ask for on first use (cached under
-`~/.local/gpu_terminal/kilix/cache/screensavers`) and runs it in the current pane — press `q` or `Ctrl-C`
-to quit. `matrix` is efficient green digital-rain: diff-rendered with one
-synchronized write per frame, so it's a couple of percent of a core even
-full-screen. Drop another `<name>.c` into that directory and
-`kilix screensaver <name>` picks it up. Needs a C compiler (the same one the
-fork build uses).
+Terminal screensavers live in `config/screensavers/` as small C programs. Kilix
+compiles the one you ask for on first use (cached under
+`~/.local/gpu_terminal/kilix/cache/screensavers`) and runs it in the current
+pane. Any key ends it. This needs a C compiler and the zlib headers, the same as
+the fork build.
+
+They draw through [kitty-framebuffer](https://github.com/itsmygithubacct/kitty-framebuffer),
+which hands the terminal one small picture a frame to stretch over the pane.
+`flames` is such a picture. In `matrix` the characters are text and the picture
+over them is only shade, so a trail fades without being written again. On a
+laptop with a Celeron N2930 this keeps the terminal busy for 10% of one core at
+full screen, where drawing with characters took 22% for `matrix` and 35% for
+`flames`. In tmux and in terminals without pictures both draw with characters.
+
+To add one, put `<name>.c` into that directory and run `kilix screensaver
+<name>`. `saver.h` there has the terminal, the keys and the timing.

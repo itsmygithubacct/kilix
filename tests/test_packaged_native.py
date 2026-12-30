@@ -9,6 +9,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import time
 import sys
 import tempfile
 import unittest
@@ -276,6 +277,56 @@ class PackagedScreensaverTests(Fixture):
         self.assertEqual(result.returncode, 1)
         self.assertIn("no screensaver '../outside'", result.stderr)
         self.assertNotIn("packaged", result.stdout)
+
+
+@unittest.skipUnless(shutil.which("cc") and (ROOT / "third_party/kitty-framebuffer/src").is_dir(),
+                     "needs a C compiler and the kitty-framebuffer submodule")
+class SourceScreensaverTests(Fixture):
+    """The launcher, run from a checkout: it compiles what it is asked for."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.copy2(ROOT / "kilix", self.tree / "kilix")
+        shutil.rmtree(self.tree / "scripts")
+        for entry in ROOT.iterdir():
+            if entry.name not in ("kilix", "config", ".git", "__pycache__"):
+                (self.tree / entry.name).symlink_to(entry)
+        (self.tree / "config").mkdir()
+        for entry in (ROOT / "config").iterdir():
+            if entry.name != "screensavers":
+                (self.tree / "config" / entry.name).symlink_to(entry)
+        shutil.copytree(ROOT / "config/screensavers", self.tree / "config/screensavers")
+        self.engine = self.root / "engine"
+        for name in ("kitty", "kitten"):
+            executable(self.engine / "bin" / name, "#!/bin/sh\nexit 0\n")
+        self.cache = self.storage / "cache"
+
+    def run_kilix(self, *args):
+        env = self.env(KILIX_PACKAGED_ENGINE_HOME=str(self.engine), KILIX_PTY_BROKER="0",
+                       KILIX_IN_OVERLAY="1", KILIX_CACHE_HOME=str(self.cache))
+        return subprocess.run([str(self.tree / "kilix"), "screensaver", *args], env=env,
+                              capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+
+    def test_it_is_compiled_once_and_again_when_a_part_changes(self):
+        for name, sign in (("flames", "▀"), ("matrix", "\x1b[38;2;215;255;215m")):
+            result = self.run_kilix(name, "--frames", "60")
+            self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+            self.assertIn(sign, result.stdout)
+        built = self.cache / "screensavers/matrix"
+        first = built.stat().st_ino
+        self.assertEqual(self.run_kilix("matrix", "--frames", "1").returncode, 0)
+        self.assertEqual(built.stat().st_ino, first)
+        later = time.time() + 5
+        os.utime(self.tree / "config/screensavers/saver.h", (later, later))
+        self.assertEqual(self.run_kilix("matrix", "--frames", "1").returncode, 0)
+        self.assertNotEqual(built.stat().st_ino, first)
+
+    def test_a_missing_submodule_says_how_to_get_it(self):
+        (self.tree / "third_party").unlink()
+        (self.tree / "third_party").mkdir()
+        result = self.run_kilix("matrix")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("submodule update --init third_party/kitty-framebuffer", result.stderr)
 
 
 if __name__ == "__main__":

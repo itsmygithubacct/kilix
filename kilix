@@ -7077,10 +7077,10 @@ if [ "${1:-}" = "mux" ]; then
 fi
 
 # screensaver: a terminal screensaver in this pane (default: matrix). The
-# screensavers are small self-contained C programs in config/screensavers/,
-# compiled on first use and cached under the Kilix cache root (needs a C
-# compiler, like the fork build). Usage: `kilix screensaver` or
-# `kilix screensaver <name>`.
+# screensavers are small C programs in config/screensavers/ that draw through
+# third_party/kitty-framebuffer, compiled on first use and cached under the
+# Kilix cache root (needs a C compiler and zlib, like the fork build). Usage:
+# `kilix screensaver` or `kilix screensaver <name>`.
 if [ "${1:-}" = "screensaver" ]; then
   shift
   # Host it in an overlay window (own title bar + close ✕) like browse/run, so
@@ -7109,10 +7109,20 @@ if [ "${1:-}" = "screensaver" ]; then
     done
     exit 1
   fi
-  if [ ! -x "$_ssbin" ] || [ "$_sssrc" -nt "$_ssbin" ]; then     # (re)build if stale
+  _ssfb="$KILIX_HOME/third_party/kitty-framebuffer"
+  if [ ! -f "$_ssfb/src/kitty_framebuffer.c" ]; then
+    echo "kilix: the screensavers need a pinned component. Get it with:" >&2
+    echo "  git -C \"$KILIX_HOME\" submodule update --init third_party/kitty-framebuffer" >&2
+    exit 1
+  fi
+  # (re)build if anything it is made of is newer
+  if [ ! -x "$_ssbin" ] || [ -n "$(find "$_sssrc" "$KILIX_HOME/config/screensavers" \
+         "$_ssfb/src" "$_ssfb/include" -name '*.[ch]' -newer "$_ssbin" 2>/dev/null)" ]; then
     mkdir -p "$_sscache"
-    cc -O2 -o "$_ssbin" "$_sssrc" || {
-      echo "kilix: could not build screensaver '$_ss' (needs a C compiler)" >&2; exit 1; }
+    # Under another name first: a screensaver may be running from the old file.
+    cc -O2 -pthread -I"$_ssfb/include" -o "$_ssbin.new" "$_sssrc" \
+        "$_ssfb/src/kitty_framebuffer.c" -lz && mv -f "$_ssbin.new" "$_ssbin" || {
+      echo "kilix: could not build screensaver '$_ss' (needs a C compiler and the zlib headers)" >&2; exit 1; }
   fi
   exec "$_ssbin" "$@"
 fi

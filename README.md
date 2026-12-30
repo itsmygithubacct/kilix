@@ -302,6 +302,7 @@ boot and logs in to Kilix with Kilix 95 as the first page. `kilix update
 Submodules of this repository:
 
 - [kitty](https://github.com/itsmygithubacct/kitty#readme) (`src`): the engine; the pinned commit is on its `main` branch.
+- [kitty-framebuffer](https://github.com/itsmygithubacct/kitty-framebuffer#readme): pixels from C programs to the terminal, for the screensavers.
 - [kitty-frame-presenter](https://github.com/itsmygithubacct/kitty-frame-presenter#readme): frame presentation for the in-pane browser, app panes and desktops.
 - [kilix-content](https://github.com/itsmygithubacct/kilix-content#readme): the pinned content catalog and its installer.
 - [kilix-state](https://github.com/itsmygithubacct/kilix-state#readme): crash-safe state storage, `kilix_sdk.state` for desktops.

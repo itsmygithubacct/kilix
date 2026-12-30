@@ -11,6 +11,8 @@ B := $(CURDIR)/debian/build
 N := debian/kilix-native/usr/lib/kilix/native
 BROKER := third_party/kitty-pty-broker
 STATE := third_party/kilix-state
+# The screensavers draw through this one; it is compiled into each of them.
+FRAMEBUFFER := third_party/kitty-framebuffer
 # The broker's own Makefile adds -Werror; a distribution build must not stop
 # on a warning a newer compiler invents, so its flags are given whole here.
 BROKER_FLAGS := BUILD_DIR=$(B)/broker CFLAGS="$(CFLAGS) -std=c11 -Wall -Wextra -Wpedantic -fPIC"
@@ -38,7 +40,9 @@ override_dh_auto_build:
 	$(MAKE) -C $(STATE) $(STATE_FLAGS) all
 	mkdir -p $(B)/screensavers
 	set -e; for source in config/screensavers/*.c; do \
-	  $(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o "$(B)/screensavers/$$(basename "$$source" .c)" "$$source"; \
+	  $(CC) $(CPPFLAGS) -I$(FRAMEBUFFER)/include $(CFLAGS) -pthread $(LDFLAGS) \
+	    -o "$(B)/screensavers/$$(basename "$$source" .c)" "$$source" \
+	    $(FRAMEBUFFER)/src/kitty_framebuffer.c -lz; \
 	done
 ifneq (,$(WITH_MUX))
 	$(MAKE) -C $(MUX) $(MUX_FLAGS) $(B)/mux/kmx-serve $(B)/mux/kmx-attach
@@ -71,7 +75,7 @@ ifneq (,$(WITH_KILIX))
 	echo deb > $(K)/PACKAGED
 	set -e; while read -r module; do \
 	  case "$$module" in \
-	    third_party/kitty-pty-broker|third_party/kilix-multiplexer) continue ;; \
+	    third_party/kitty-pty-broker|third_party/kilix-multiplexer|third_party/kitty-framebuffer) continue ;; \
 	    third_party/kilix-state) mkdir -p "$(K)/$$module"; \
 	      cp -a "$$module/python" "$$module/LICENSE" "$(K)/$$module/" ;; \
 	    *) cp -a "$$module" "$(K)/third_party/" ;; \

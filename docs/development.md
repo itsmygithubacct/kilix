@@ -30,6 +30,9 @@ presentation library used by the browser, app panes, and desktop provider.
 Keep capture, terminal input, and application policy in Kilix; reusable damage,
 transport, composition, and pacing changes belong in that module first.
 
+`./third_party/kitty-framebuffer` pins the C counterpart, which the screensavers
+in `config/screensavers/` are compiled with.
+
 `../kilix-modules/kitty-pty-broker` is the independent C/POSIX pane-lifetime
 library. Kilix owns policy—deciding which windows persist, restoring detached
 sessions, and confirming destructive close—while the library owns PTYs,

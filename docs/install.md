@@ -84,7 +84,8 @@ git clone --recursive https://github.com/itsmygithubacct/kilix.git ~/.local/gpu_
 ```
 
 (`--recursive` pulls the Kitty fork and the pinned
-`kitty-frame-presenter`, `kilix-content`, and `kilix-state` submodules.
+`kitty-frame-presenter`, `kitty-framebuffer`, `kilix-content`, and `kilix-state`
+submodules.
 Cloned without them? Run
 `git submodule update --init --recursive`; the base terminal can use its
 prebuilt fallback, but pixel applications need the presenter.)

@@ -6,3 +6,4 @@ third_party/kilix-ralph
 third_party/kilix-telemetry
 third_party/kilix-transcript-clean
 third_party/kitty-frame-presenter
+third_party/kitty-framebuffer

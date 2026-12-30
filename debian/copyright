@@ -16,6 +16,14 @@ Copyright: 2026 itsmygithubacct
 License: Expat
 Comment: Source https://github.com/itsmygithubacct/kilix-state
 
+Files: third_party/kitty-framebuffer/*
+Copyright: 2026 kitty-framebuffer contributors
+           2026 chess-bash contributors
+License: Expat
+Comment: Source https://github.com/itsmygithubacct/kitty-framebuffer
+ .
+ Compiled into the screensavers.
+
 Files: third_party/kilix-multiplexer/*
 Copyright: 2026 itsmygithubacct
 License: Expat
