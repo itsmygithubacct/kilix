@@ -73,7 +73,7 @@ def read_entry(path: Path) -> dict[str, str]:
     return answer
 
 
-def command_from_exec(value: str) -> str | None:
+def executable_from_exec(value: str) -> str | None:
     try:
         words = shlex.split(value, posix=True)
     except ValueError:
@@ -110,12 +110,19 @@ def command_from_exec(value: str) -> str | None:
             break
         else:
             return None
+    return executable
 
-    command = os.path.basename(executable)
+
+def command_name(executable: str | None) -> str | None:
+    command = os.path.basename(executable or "")
     if (not SAFE_COMMAND.fullmatch(command) or command in WRAPPERS
             or command in INFRASTRUCTURE):
         return None
     return command
+
+
+def command_from_exec(value: str) -> str | None:
+    return command_name(executable_from_exec(value))
 
 
 def _desktop_list(value: str) -> set[str]:
@@ -153,6 +160,30 @@ def entry_is_visible(entry: dict[str, str]) -> bool:
     return True
 
 
+def path_names(executable: str) -> set[str]:
+    """PATH commands that are links to an executable outside PATH.
+
+    Telegram's entry runs /opt/Telegram/Telegram, but people type the
+    telegram-desktop link that points to it.
+    """
+    names: set[str] = set()
+    if (not os.path.isabs(executable)
+            or shutil.which(os.path.basename(executable))
+            or not os.access(executable, os.X_OK)):
+        return names
+    target = os.path.realpath(executable)
+    for directory in os.get_exec_path():
+        try:
+            entries = [item for item in os.scandir(directory) if item.is_symlink()]
+        except OSError:
+            continue
+        names.update(item.name for item in entries
+                     if os.path.realpath(item.path) == target
+                     and SAFE_COMMAND.fullmatch(item.name)
+                     and item.name not in WRAPPERS | INFRASTRUCTURE)
+    return names
+
+
 def installed_gui_commands() -> list[str]:
     commands: set[str] = set()
     seen_ids: set[str] = set()
@@ -176,9 +207,11 @@ def installed_gui_commands() -> list[str]:
             entry = read_entry(path)
             if not entry_is_visible(entry):
                 continue
-            command = command_from_exec(entry.get("Exec", ""))
+            executable = executable_from_exec(entry.get("Exec", ""))
+            command = command_name(executable)
             if command:
                 commands.add(command)
+                commands |= path_names(executable)
     return sorted(commands)
 
 

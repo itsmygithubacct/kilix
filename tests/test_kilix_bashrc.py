@@ -133,6 +133,28 @@ class RunAliasTests(unittest.TestCase):
         self.assertEqual(
             self._type("custom-gui", XDG_SESSION_DESKTOP="pleb"), "alias")
 
+    def test_session_launchers_win_and_known_apps_without_one_still_get_a_tab(self):
+        route = self.home / "gui-route"
+        route.mkdir()
+        launcher = route / "chromium"
+        launcher.write_text("#!/bin/sh\nexit 0\n")
+        launcher.chmod(0o755)
+        late = self.bin / "telegram-desktop"
+        late.write_text('#!/bin/sh\necho "direct $*"\n')
+        late.chmod(0o755)
+        env = dict(XDG_SESSION_DESKTOP="pleb", KILIX_GUI_ROUTE_BIN=str(route),
+                   PATH=f"{route}:{self.bin}:/usr/bin:/bin", DISPLAY=":321")
+        self.assertEqual(self._type("chromium", **env), "file")
+        self.assertEqual(self._type("custom-gui", **env), "file")
+        self._shell("telegram-desktop -- 'a b'\n", **env)
+        self.assertEqual(self.record.read_text().splitlines(),
+                         ["run", str(late), "--", "a b"])
+        self.record.unlink()
+        self.assertIn("direct --version", self._shell("telegram-desktop --version\n", **env).stdout)
+        self.assertFalse(self.record.exists())
+        self.assertEqual(self._type("telegram-desktop", KILIX_RUN_ALIASES="0", **env), "file")
+        self.assertEqual(self._type("telegram-desktop", KILIX_RUN_ALIAS_EXCLUDE_APPS="telegram-desktop", **env), "file")
+
     def test_terminal_and_hidden_desktop_entries_are_not_discovered(self):
         (self.applications / "terminal.desktop").write_text(
             "[Desktop Entry]\nType=Application\nExec=terminal-tool\n"

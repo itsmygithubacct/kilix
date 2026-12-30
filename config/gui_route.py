@@ -80,6 +80,9 @@ def launch(kilix, executable, args):
 
 
 def main():
+    if sys.argv[1:2] == ['launch'] and len(sys.argv) >= 4:
+        # Not through argparse, which would drop a leading "--".
+        launch(sys.argv[2], sys.argv[3], sys.argv[4:])
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     setup = commands.add_parser('prepare')
