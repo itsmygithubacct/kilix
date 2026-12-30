@@ -439,10 +439,13 @@ def session_name(name):
 
 
 def ensure_session(tmux_socket, config, session):
+    program = os.environ.get("KILIX_TMUX_PROGRAM") or "tmux"
     env = os.environ.copy()
     env.pop("TMUX", None)
+    # The choice is for this server only, not for programs in its panes.
+    env.pop("KILIX_TMUX_PROGRAM", None)
     probe = subprocess.run(
-        ["tmux", "-S", tmux_socket, "-f", config, "has-session", "-t", session],
+        [program, "-S", tmux_socket, "-f", config, "has-session", "-t", session],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     if probe.returncode == 0:
@@ -451,7 +454,7 @@ def ensure_session(tmux_socket, config, session):
     if not shell.startswith("/"):
         shell = "/bin/bash"
     subprocess.run(
-        ["tmux", "-S", tmux_socket, "-f", config, "new-session", "-d",
+        [program, "-S", tmux_socket, "-f", config, "new-session", "-d",
          "-s", session, "-x", "80", "-y", "24",
          "-e", "KILIX_STREAM=1", "-e", f"KILIX_HOME={KILIX_HOME}", shell],
         env=env, check=True,

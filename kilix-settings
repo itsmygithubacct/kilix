@@ -125,6 +125,8 @@ def _control_names() -> dict[str, str]:
             names[alias] = key
     for key in shared.VOICE_KEYS:
         names[key.lower()] = key
+    for alias in ("tmux_program", shared.TMUX_PROGRAM_KEY.lower()):
+        names[alias] = shared.TMUX_PROGRAM_KEY
     names['coding_yolo'] = shared.CODING_YOLO_KEY
     names[shared.CODING_YOLO_KEY.lower()] = shared.CODING_YOLO_KEY
     return names
@@ -400,6 +402,11 @@ def _parse_assignment(value: str) -> tuple[str, object]:
         if unit not in shared.TEMPERATURE_UNIT_CHOICES:
             raise argparse.ArgumentTypeError("temperature units must be fahrenheit|celsius")
         return key, unit
+    if key == shared.TMUX_PROGRAM_KEY:
+        try:
+            return key, shared.normalize_tmux_program(raw)
+        except ValueError as error:
+            raise argparse.ArgumentTypeError(str(error)) from error
     if key in (shared.PANE_CPU_MODE_KEY, shared.PANE_MEMORY_MODE_KEY,
                shared.SYSTEM_LOAD_MODE_KEY, shared.SYSTEM_GPU_MODE_KEY,
                shared.PANE_GPU_MODE_KEY):
@@ -551,6 +558,7 @@ def _print_settings(values: dict[str, str]) -> None:
     if unit not in shared.TEMPERATURE_UNIT_CHOICES:
         unit = shared.TEMPERATURE_UNIT_DEFAULT
     print(f"{shared.TEMPERATURE_UNIT_KEY}={unit}")
+    print(f"{shared.TMUX_PROGRAM_KEY}={shared.tmux_program()}")
     system_mode = values.get(
         shared.SYSTEM_LOAD_MODE_KEY, shared.SYSTEM_LOAD_MODE_DEFAULT
     ).strip().lower()

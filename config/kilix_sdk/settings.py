@@ -26,6 +26,7 @@ SESSION_LOG_MARKER = "# -- Kilix session logging --"
 VOICE_MARKER = "# -- Kilix voice --"
 GAMES_MARKER = "# -- Kilix game availability --"
 CODING_MARKER = "# -- Kilix coding agents --"
+SESSIONS_MARKER = "# -- Kilix persistent sessions --"
 
 
 @dataclass(frozen=True)
@@ -424,6 +425,21 @@ CODING_CHOICE_SPECS = {
 }
 CODING_KEYS = tuple(CODING_CHOICE_SPECS)
 
+# The program behind `kilix serve`, `mux` and the tmux hand-off of a coding
+# pane. An absolute path is accepted too, for a build that is not installed.
+TMUX_PROGRAM_KEY = "KILIX_TMUX_PROGRAM"
+TMUX_PROGRAM_DEFAULT = "tmux"
+TMUX_PROGRAM_CHOICES = ("tmux", "kmux")
+_TMUX_PROGRAM_PATH = re.compile(r"/(?:[^\0\r\n]*/)?[A-Za-z0-9][A-Za-z0-9._+-]{0,31}")
+
+
+def normalize_tmux_program(raw_value: object) -> str:
+    value = str(raw_value).strip()
+    if value in TMUX_PROGRAM_CHOICES or _TMUX_PROGRAM_PATH.fullmatch(value):
+        return value
+    raise ValueError(f"{TMUX_PROGRAM_KEY} must be one of: "
+                     f"{', '.join(TMUX_PROGRAM_CHOICES)}, or an absolute path")
+
 MANAGED_KEYS = tuple(spec.key for spec in TOGGLE_SPECS) + (
     CLOCK_FORMAT_KEY,
     TEMPERATURE_UNIT_KEY,
@@ -439,6 +455,7 @@ MANAGED_KEYS = tuple(spec.key for spec in TOGGLE_SPECS) + (
     TRANSCRIPT_LIMIT_KEY,
     TRANSCRIPT_TOTAL_KEY,
     TRANSCRIPT_ARCHIVE_KEY,
+    TMUX_PROGRAM_KEY,
 ) + VOICE_VALUE_KEYS + CODING_KEYS + tuple(WEATHER_DEFAULTS) + tuple(TAB_STATUS_DEFAULTS)
 
 _ASSIGNMENT = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
@@ -515,6 +532,8 @@ def _normalize_change(key: str, raw_value: object) -> str:
         if value not in TEMPERATURE_UNIT_CHOICES:
             raise ValueError(f"{key} must be one of: {', '.join(TEMPERATURE_UNIT_CHOICES)}")
         return value
+    if key == TMUX_PROGRAM_KEY:
+        return normalize_tmux_program(raw_value)
     if key in TOGGLE_BY_KEY:
         return "1" if truthy(raw_value) else "0"
     if key in (PANE_CPU_MODE_KEY, PANE_MEMORY_MODE_KEY, SYSTEM_LOAD_MODE_KEY,
@@ -620,6 +639,7 @@ def defaults(*, migrate_environment: bool = False) -> dict[str, str]:
     values[TRANSCRIPT_LIMIT_KEY] = TRANSCRIPT_LIMIT_DEFAULT
     values[TRANSCRIPT_TOTAL_KEY] = TRANSCRIPT_TOTAL_DEFAULT
     values[TRANSCRIPT_ARCHIVE_KEY] = TRANSCRIPT_ARCHIVE_DEFAULT
+    values[TMUX_PROGRAM_KEY] = TMUX_PROGRAM_DEFAULT
     for key, (default, _valid) in (*VOICE_CHOICE_SPECS.items(),
                                    *VOICE_TOKEN_SPECS.items(),
                                    *CODING_CHOICE_SPECS.items()):
@@ -726,6 +746,7 @@ def _initial_text(values: Mapping[str, str]) -> str:
     lines.extend(("", CODING_MARKER))
     for key in CODING_KEYS:
         lines.append(f"{key}={values[key]}")
+    lines.extend(("", SESSIONS_MARKER, f"{TMUX_PROGRAM_KEY}={values[TMUX_PROGRAM_KEY]}"))
     return "\n".join(lines) + "\n"
 
 
@@ -856,6 +877,14 @@ def temperature_unit(path: str | None = None) -> str:
     """Return the shared display unit; sensor and alert values remain Celsius."""
     value = load(path).get(TEMPERATURE_UNIT_KEY, TEMPERATURE_UNIT_DEFAULT).strip().lower()
     return value if value in TEMPERATURE_UNIT_CHOICES else TEMPERATURE_UNIT_DEFAULT
+
+
+def tmux_program(path: str | None = None) -> str:
+    """The program for tmux features. A damaged value falls back to tmux."""
+    try:
+        return normalize_tmux_program(load(path).get(TMUX_PROGRAM_KEY, TMUX_PROGRAM_DEFAULT))
+    except ValueError:
+        return TMUX_PROGRAM_DEFAULT
 
 
 def pane_memory_mode(path: str | None = None) -> str:
@@ -1080,6 +1109,11 @@ __all__ = [
     "TEMPERATURE_UNIT_DEFAULT",
     "TEMPERATURE_UNIT_CHOICES",
     "temperature_unit",
+    "TMUX_PROGRAM_KEY",
+    "TMUX_PROGRAM_DEFAULT",
+    "TMUX_PROGRAM_CHOICES",
+    "normalize_tmux_program",
+    "tmux_program",
     "CLOCK_FORMAT_DEFAULT",
     "CLOCK_FORMAT_KEY",
     "CODING_CHOICE_SPECS",

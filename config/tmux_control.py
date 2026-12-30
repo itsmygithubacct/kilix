@@ -10,6 +10,9 @@ from pathlib import Path
 import shutil
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tmux_servers  # noqa: E402
+
 
 HELP = """usage: kilix tmux --socket /absolute/path [--json] VERB ...
 
@@ -94,6 +97,12 @@ def main(args: list[str] | None = None) -> int:
     help_only = '--help' in args or '-h' in args
     if not help_only and (not socket or not os.path.isabs(socket) or '\0' in socket):
         return fail('an explicit absolute --socket is required', args)
+
+    # A server Kilix started with another program needs that program's client.
+    if socket and 'KILIX_TMUX_PROGRAM' not in os.environ:
+        program = tmux_servers.program_for(socket)
+        if program != 'tmux':
+            os.environ['KILIX_TMUX_PROGRAM'] = program
 
     # Overrides select one implementation, never a fallback server. An invalid
     # explicit selection is an error instead of trying a different executable.
