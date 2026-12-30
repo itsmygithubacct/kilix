@@ -4,6 +4,10 @@ A server's environment describes its startup pane, not the frontend of the
 current request. Neither a live socket nor a matching broker attach helper can
 repair that missing association. Inspect only our bounded process ancestry;
 never search other frontends, their environments, or their credentials.
+
+One answer needs no calling pane: the list of panes. When this guard raises
+SharedServerError, frontend_context.listing_environment looks for the terminal
+that holds every Codex client, and serves lists only.
 """
 from __future__ import annotations
 
@@ -21,6 +25,10 @@ _MAX_ANCESTORS = 64
 
 class CallerContextError(ValueError):
     """The inherited route cannot be attributed to the calling frontend."""
+
+
+class SharedServerError(CallerContextError):
+    """A shared Codex server runs the caller, for a client in an unknown pane."""
 
 
 class BrokerOwnershipUnavailable(CallerContextError):
@@ -51,6 +59,21 @@ def _replaced(path: Path, executable: str) -> bool:
         return False
 
 
+def runs_program(path: Path, executable: str) -> bool:
+    """The process at ``path`` in /proc runs this executable.
+
+    A build or a package can replace a program with an identical one while it
+    runs. The old file came from this very path and has the same bytes, so it
+    is the same program. A different one proves nothing.
+    """
+    try:
+        return (os.path.samefile(path / 'exe', executable)
+                or (_replaced(path, executable)
+                    and _read(path / 'exe', 1 << 24) == _read(Path(executable), 1 << 24)))
+    except (OSError, ValueError):
+        return False
+
+
 def _broker_startup(path: Path, executable: str, name: bytes) -> tuple[str, str] | None:
     """Verify a broker run identity or refuse an unverifiable owner barrier.
 
@@ -59,10 +82,7 @@ def _broker_startup(path: Path, executable: str, name: bytes) -> tuple[str, str]
     are copied from the ancestor. Global --timeout and run logging options
     use the pinned broker CLI's two-item option format.
     """
-    try:
-        same_image = os.path.samefile(path / 'exe', executable)
-    except OSError:
-        same_image = False
+    same_image = runs_program(path, executable)
     args = _read(path / 'cmdline', 65536).split(b'\0')
     if args[-1:] == [b'']:
         args.pop()
@@ -82,7 +102,7 @@ def _broker_startup(path: Path, executable: str, name: bytes) -> tuple[str, str]
     if not possible_owner:
         return None
     if not same_image and command == [b'run'] and _replaced(path, executable):
-        # Still a refusal: the old image proves nothing. But this is the
+        # Still a refusal: a different old image proves nothing. But this is the
         # common way to get here, after an update rebuilt the broker under
         # panes that were already open, and it has a remedy.
         raise BrokerOwnershipUnavailable(
@@ -107,8 +127,11 @@ def _broker_startup(path: Path, executable: str, name: bytes) -> tuple[str, str]
     return runtime, session
 
 
-def require_pane_local(environment: Mapping[str, str] | None = None) -> None:
+def require_pane_local(environment: Mapping[str, str] | None = None,
+                       process: int | None = None) -> None:
     """Require caller broker proof and refuse shared-server ancestry.
+
+    The caller is this process, or ``process`` with that process's environment.
 
     This is an accidental cross-pane routing guard, not authentication against
     a malicious same-user process. Linux ancestry that cannot be checked is
@@ -122,7 +145,7 @@ def require_pane_local(environment: Mapping[str, str] | None = None) -> None:
     check_broker = os.path.isabs(executable) and all(claimed)
     needs_broker_proof = bool(claimed[1])
     broker_verified = False
-    pid = os.getpid()
+    pid = os.getpid() if process is None else process
     seen = set()
     try:
         for _ in range(_MAX_ANCESTORS):
@@ -145,8 +168,9 @@ def require_pane_local(environment: Mapping[str, str] | None = None) -> None:
                 # Conservative even with global options preceding the command.
                 # A prompt mentioning app-server is one whole argv item.
                 if b'app-server' in args[1:]:
-                    raise CallerContextError(
-                        'shared Codex app-server has no verified caller pane; '
+                    raise SharedServerError(
+                        'shared Codex app-server has no verified caller pane, so it can only '
+                        'list panes and tabs; to read or use one, '
                         'run codex --no-daemon from the intended pane')
             if check_broker and not broker_verified:
                 binding = _broker_startup(path, executable, name)

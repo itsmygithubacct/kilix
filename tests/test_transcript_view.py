@@ -125,6 +125,24 @@ class TranscriptViewTests(unittest.TestCase):
             result = run_launcher('transcript', 'clean', storage=root / 'storage', transcript_dir=logs)
             self.assertEqual(result.returncode, 2)
 
+    def test_clean_by_pane_does_not_count_as_showing_the_panes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            session = '0123456789abcdef'
+            (root / f'{session}.log').write_bytes(b'text\r\n')
+            (root / 'bin').mkdir()
+            command = root / 'bin/kilix'
+            command.write_text(
+                '#!/bin/sh\necho "$KILIX_PANES_UNSEEN $*" >"$UNSEEN_CALLS"\n'
+                'echo \'{"panes": [{"pane_id": 12, "broker": {"session_id": "%s"}}]}\'\n' % session)
+            command.chmod(0o700)
+            result = run_launcher(
+                'transcript', 'clean', '--pane', '12', '--no-header', storage=root / 'storage',
+                transcript_dir=root, extra_env={'UNSEEN_CALLS': str(root / 'calls'),
+                                                'PATH': f"{root / 'bin'}:/usr/bin:/bin"})
+            self.assertEqual((result.returncode, result.stdout), (0, 'text\n'), result.stderr)
+            self.assertEqual((root / 'calls').read_text(), '1 panes list --json\n')
+
     def test_snapshot_is_bounded_at_open_time_and_preserves_utf8(self):
         source = io.BytesIO('retained café\nnot in snapshot\n'.encode())
         output = io.StringIO()

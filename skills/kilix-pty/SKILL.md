@@ -2,7 +2,7 @@
 name: kilix-pty
 description: Inspect persistent Kilix sessions by ID or selector; watch detached, stuck or unreachable panes read-only; find journals.
 metadata:
-  kilix-version: "0.2.3"
+  kilix-version: "0.2.4"
 ---
 
 # Persistent pane sessions

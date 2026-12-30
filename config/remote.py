@@ -129,7 +129,7 @@ def cmd_ls(argv: list[str]) -> int:
     ns = parser.parse_args(argv)
     panes = load_panes("ls")
     try:
-        workspace = panes.snapshot()
+        workspace = panes.snapshot(listing=True)
     except panes.PaneError as exc:
         return fail("ls", str(exc))
 
@@ -515,7 +515,7 @@ def _pane_subcommand(name: str, argv: list[str]) -> int:
         parser.add_argument("--tree", action="store_true", dest="as_tree")
         ns = parser.parse_args(argv)
         panes = load_panes("pane list")
-        return emit_listing(panes.snapshot(), ns.as_json, ns.as_tree)
+        return emit_listing(panes.snapshot(listing=True), ns.as_json, ns.as_tree)
 
     if name == "close":
         parser.description = "Close a pane (default: this one)"
@@ -603,7 +603,10 @@ def cmd_tab(argv: list[str]) -> int:
                    "rename", "focus")
     head = argv[0] if argv else "new"
     if head in subcommands:
-        return _tab_subcommand(head, argv[1:])
+        try:
+            return _tab_subcommand(head, argv[1:])
+        except RuntimeError as exc:         # as for `kilix pane`
+            return fail(f"tab {head}", str(exc))
     if head.startswith("-") and head not in ("-h", "--help"):
         return _tab_subcommand("new", argv)
     return fail("tab", f"unknown tab command '{head}'", 2)
@@ -666,7 +669,7 @@ def _tab_subcommand(name: str, argv: list[str]) -> int:
         parser.add_argument("--tree", action="store_true", dest="as_tree")
         ns = parser.parse_args(argv)
         panes = load_panes("tab list")
-        workspace = panes.snapshot()
+        workspace = panes.snapshot(listing=True)
         if ns.as_json:
             print(json.dumps([
                 {"id": tab.id, "title": tab.title, "layout": tab.layout,

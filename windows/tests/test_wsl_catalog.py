@@ -283,7 +283,7 @@ class CatalogTests(unittest.TestCase):
             key = catalog_sources.repository(prefix) + '/' + pin
             carrier_only = {
                 'apps/kilix-playalong': 'a63d83e7a99f82cfcae31e1b5b0b0a51d903e67e',
-                'needle': '0a936d30893c3063cf0ad36d07bbcee12c522ee5',
+                'needle': '771d10e0e9ba6d2fba1934e960a776d2ace6f597',
                 'needle/third_party/kilix-ml': 'aa3489323ee74dc1661aa604e7145c5e14bcf500',
             }
             if key not in hashes and prefix in carrier_only:

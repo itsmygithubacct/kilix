@@ -33,9 +33,8 @@ evidence of erasure. mlock, prctl and RLIMIT_CORE failures are reported in
 status and are not treated as success. Swap and hibernation are not a
 secrecy boundary when mlock fails, and are not claimed as one when it
 succeeds, because other copies are not locked. Core dumps are disabled when
-the kernel accepts the setting. The custody buffer is wiped before suspend,
-hibernate or shutdown proceeds (SleepGuard): logind waits on a delay inhibitor
-until the wipe is done.
+the kernel accepts the setting. On a handled sleep or shutdown announcement the agent wipes
+the custody buffer before releasing its finite logind delay inhibitor.
 
 Each user has a mode-0600 socket owned by that user and activated by systemd.
 The service still runs as root, authenticates peers, and checks the configured uid. Admission is bounded
@@ -65,6 +64,7 @@ import subprocess
 import sys
 import threading
 import time
+from _thread import RLock
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -463,20 +463,21 @@ class SleepGuard:
 
     logind delays suspend, hibernate and shutdown while this guard holds a
     delay inhibitor. PrepareForSleep(true) or PrepareForShutdown(true) forgets
-    every key first and only then releases the inhibitor, so the key is gone
-    before memory is frozen or written to a hibernation image. The inhibitor
+    the custody buffers before releasing the finite delay inhibitor. The inhibitor
     is taken again on resume or when the transition is cancelled. Custody is
     refused while the guard holds no inhibitor: a sleep would not wait for it.
     """
 
     def __init__(self, forget: Callable[[str], Any], log: Callable[[str], None], *,
                  grace: float = SLEEP_SIGNAL_GRACE_SECONDS,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic,
+                 transition_lock: RLock | None = None) -> None:
         self._forget = forget
         self._log = log
         self._grace = grace
         self._clock = clock
-        self._lock = threading.RLock()
+        self._lock = transition_lock or RLock()
+        self._acquiring: object | None = None
         self._inhibit: Callable[[], int] | None = None
         self._fd: int | None = None
         self._sleeping_since: float | None = None
@@ -485,6 +486,7 @@ class SleepGuard:
     def attach(self, inhibit: Callable[[], int]) -> None:
         with self._lock:
             self._inhibit = inhibit
+            self._acquiring = None
             self.error = ""
         self.ensure()
 
@@ -492,6 +494,7 @@ class SleepGuard:
         """The signal source is gone: a sleep could now pass unannounced."""
         with self._lock:
             self._inhibit = None
+            self._acquiring = None
             self.error = reason
             try:
                 self._forget("sleep-watch-lost")
@@ -521,17 +524,32 @@ class SleepGuard:
                 self._log("no resume signal after a sleep announcement; re-arming the sleep guard")
                 self._sleeping_since = None
                 self._forget("suspend")
-            if self._fd is not None or self._inhibit is None:
+            if self._fd is not None or self._inhibit is None or self._acquiring is not None:
                 return
-            try:
-                self._fd = self._inhibit()
+            inhibit = self._inhibit
+            attempt = self._acquiring = object()
+        # The bus call can block. A transition can cancel this acquisition
+        # while it is in flight, including across a complete sleep/resume.
+        try:
+            fd = inhibit()
+        except Exception as exc:
+            with self._lock:
+                if self._acquiring is attempt:
+                    self._acquiring = None
+                    self.error = f"logind inhibitor unavailable ({exc.__class__.__name__})"
+            return
+        with self._lock:
+            if self._acquiring is attempt:
+                self._acquiring = None
+                self._fd = fd
                 self.error = ""
-            except Exception as exc:
-                self.error = f"logind inhibitor unavailable ({exc.__class__.__name__})"
+            else:
+                os.close(fd)
 
     def prepare(self, kind: str, starting: bool) -> None:
         reason = "suspend" if kind == "sleep" else "shutdown"
         with self._lock:
+            self._acquiring = None
             if starting:
                 self._sleeping_since = self._clock()
                 try:
@@ -557,7 +575,11 @@ class SleepGuard:
     def close(self) -> None:
         with self._lock:
             self._inhibit = None
-            self._release()
+            self._acquiring = None
+            try:
+                self._forget("shutdown")
+            finally:
+                self._release()
 
 
 def _take_inhibitor(connection: Any) -> int:
@@ -803,7 +825,10 @@ class Agent:
         # sleep guard holds its logind inhibitor. False is the test interface for
         # agents that never start a monitor.
         self.custody_watch = custody_watch
-        self.sleep_guard = SleepGuard(self._forget_all, self._note)
+        self._transition_lock = RLock()
+        self._admission_epoch = 0
+        self._monitor_exiting = False
+        self.sleep_guard = SleepGuard(self._forget_all, self._note, transition_lock=self._transition_lock)
         self.watch_factory = watch_factory or (
             lambda agent: LogindWatch(agent.sleep_guard, agent.on_session_lock, agent._note))
         self._watch: Any = None
@@ -862,7 +887,12 @@ class Agent:
         dropped = []
         for uid, session_id, generation in self.custody.held():
             reason = self.transition_reason(uid, session_id)
-            if reason is not None and self.custody.forget_generation(uid, generation, reason):
+            if reason is None:
+                continue
+            with self._transition_lock:
+                self._admission_epoch += 1
+                removed = self.custody.forget_generation(uid, generation, reason)
+            if removed:
                 dropped.append((uid, reason))
                 self._note(f"custody for uid {uid} forgotten ({reason})")
         return dropped
@@ -871,11 +901,15 @@ class Agent:
         """logind's Lock signal for a session object (loginctl lock-session, or a
         desktop asking logind to lock). Forget custody deposited from it at once."""
         dropped = []
-        for uid, session_id, generation in self.custody.held():
-            if session_object_path(session_id) == path and self.custody.forget_generation(
-                    uid, generation, "session-locked"):
-                dropped.append((uid, "session-locked"))
-                self._note(f"custody for uid {uid} forgotten (session-locked)")
+        # Pending seat lookups have no trusted session yet. Retry them on any
+        # Lock signal, but wipe only entries belonging to the locked session.
+        with self._transition_lock:
+            self._admission_epoch += 1
+            for uid, session_id, generation in self.custody.held():
+                if session_object_path(session_id) == path and self.custody.forget_generation(
+                        uid, generation, "session-locked"):
+                    dropped.append((uid, "session-locked"))
+                    self._note(f"custody for uid {uid} forgotten (session-locked)")
         return dropped
 
     def _note(self, line: str) -> None:
@@ -886,7 +920,10 @@ class Agent:
             pass
 
     def _forget_all(self, reason: str) -> None:
-        if self.custody.forget_all(reason):
+        with self._transition_lock:
+            self._admission_epoch += 1
+            forgotten = self.custody.forget_all(reason)
+        if forgotten:
             self._note(f"custody forgotten ({reason})")
 
     def _fail_closed(self, reason: str) -> None:
@@ -908,8 +945,14 @@ class Agent:
                            "custody is refused until it starts")
         self.sleep_guard.ensure()
 
+    def _heartbeat(self) -> None:
+        with self._transition_lock:
+            if self.monitor_state() == "stalled":
+                self._forget_all("monitor-stalled")
+            self._beat = time.monotonic()
+
     def _tick(self) -> None:
-        self._beat = time.monotonic()
+        self._heartbeat()
         try:
             self.check_transitions()
         except Exception as exc:
@@ -919,8 +962,9 @@ class Agent:
         try:
             self._ensure_watch()
         except Exception as exc:
+            self._fail_closed("watch-check-failed")
             self._note(f"logind watch check failed ({exc.__class__.__name__})")
-        self._beat = time.monotonic()
+        self._heartbeat()
 
     def start_monitor(self) -> threading.Thread:
         """Start the logind watch (sleep guard and Lock signal) and the session monitor."""
@@ -930,7 +974,9 @@ class Agent:
                     self._tick()
             finally:
                 # However the monitor ends, nothing held may outlive it.
-                self._fail_closed("monitor-stopped")
+                with self._transition_lock:
+                    self._monitor_exiting = True
+                    self._fail_closed("monitor-stopped")
         try:
             self._ensure_watch()
         except Exception as exc:
@@ -945,7 +991,7 @@ class Agent:
         thread = self._monitor
         if thread is None:
             return "not-started"
-        if not thread.is_alive():
+        if self._monitor_exiting or not thread.is_alive():
             return "stopped"
         if time.monotonic() - self._beat > max(MONITOR_STALL_SECONDS, 3 * self.session_interval):
             return "stalled"
@@ -953,6 +999,8 @@ class Agent:
 
     def watch_problem(self) -> str | None:
         """Why custody cannot be accepted or used now, or None."""
+        if self._stopping.is_set():
+            return "the custodian is stopping"
         if not self.custody_watch:
             return None
         state = self.monitor_state()
@@ -969,7 +1017,8 @@ class Agent:
                                  "so custody is refused")
 
     def close(self) -> None:
-        self._stopping.set()
+        with self._transition_lock:
+            self._stopping.set()
         watch = self._watch
         if watch is not None:
             try:
@@ -995,14 +1044,20 @@ class Agent:
             if op == "status":
                 return self._status(uid), b""
             if op == "forget":
-                return {"ok": True, "forgotten": self.custody.forget(uid)}, b""
+                with self._transition_lock:
+                    self._admission_epoch += 1
+                    return {"ok": True, "forgotten": self.custody.forget(uid)}, b""
             if op == "release":
                 raise ServiceFailure("the custodian does not export the locker key")
-            if op in ("deposit", "operate"):
+            if op == "deposit":
+                with self._transition_lock:
+                    self._require_watch()
+                    epoch = self._admission_epoch
+                session_id = self._seat(pid, uid)
+                return self._deposit(uid, request, session_id, epoch), b""
+            if op == "operate":
                 self._require_watch()
             session_id = self._seat(pid, uid)
-            if op == "deposit":
-                return self._deposit(uid, request, session_id), b""
             if op == "confirm":
                 return self._confirm(uid, request, session_id), b""
             if op == "operate":
@@ -1029,7 +1084,7 @@ class Agent:
         return {"monitor": self.monitor_state(), "sleep_guard": self.sleep_guard.state(),
                 "required": self.custody_watch}
 
-    def _deposit(self, uid: int, request: dict[str, Any], session_id: str) -> dict[str, Any]:
+    def _deposit(self, uid: int, request: dict[str, Any], session_id: str, epoch: int) -> dict[str, Any]:
         try:
             key = bytes.fromhex(str(request["key"]))
             locker_id = str(request["locker_id"])
@@ -1050,7 +1105,11 @@ class Agent:
             raise AccessDenied(f"unknown uid {uid}") from exc
         except Exception as exc:
             raise ServiceFailure(f"bad deposit: {exc}") from exc
-        entry = self.custody.deposit(uid, username, key, locker_id, public, ttl, session_id=session_id)
+        with self._transition_lock:
+            self._require_watch()
+            if epoch != self._admission_epoch:
+                raise AccessDenied("custody changed during deposit; retry from an unlocked session")
+            entry = self.custody.deposit(uid, username, key, locker_id, public, ttl, session_id=session_id)
         return {"ok": True, "held": True, "locker_id": locker_id, "generation": entry.generation,
                 "expires_in": int(entry.expires - self.custody._now())}
 

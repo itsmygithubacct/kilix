@@ -14,7 +14,7 @@ import catalog_sources
 class NeedleCarrierTests(unittest.TestCase):
     def test_selected_needle_and_changed_dependency_match_reviewed_source(self):
         pins = catalog_sources.revisions(['needle'])
-        self.assertEqual(pins['needle'], '0a936d30893c3063cf0ad36d07bbcee12c522ee5')
+        self.assertEqual(pins['needle'], '771d10e0e9ba6d2fba1934e960a776d2ace6f597')
         self.assertEqual(pins['needle/third_party/kilix-ml'], 'aa3489323ee74dc1661aa604e7145c5e14bcf500')
         self.assertEqual(pins['needle/third_party/kilix-tui-utils'], '860c0db951e3da59173d292217f5a2908cdb785e')
         self.assertNotIn('kilix-needle/' + pins['needle'], json.loads((SOURCE/'source-archives.json').read_text()))

@@ -39,6 +39,8 @@ class ToggleSpec:
 TOP_BAR_TOGGLES = (
     ToggleSpec("KILIX_CHROME_TEMPERATURE", "Thermal status", "Top bar", default=False),
     ToggleSpec("KILIX_CHROME_VOLUME", "Volume", "Top bar"),
+    ToggleSpec("KILIX_CHROME_CAMERA", "Camera (when connected)", "Top bar"),
+    ToggleSpec("KILIX_CAMERA_PREVIEW", "Allow camera preview in Kilix", "Top bar"),
     ToggleSpec("KILIX_CHROME_NETWORK", "Network / Wi-Fi", "Top bar"),
     ToggleSpec("KILIX_CHROME_CALENDAR", "Calendar", "Top bar"),
     ToggleSpec("KILIX_CHROME_CLOCK", "Date and time", "Top bar"),
@@ -105,6 +107,7 @@ GAME_TOGGLE_IDS = (
     ("kilix-land", "Kilix Land"),
     ("pleb-plant-grower", "Plant Grower"),
     ("tictactoe-tui", "Tic-Tac-Toe"),
+    ("puzzllm", "PuzzLLM"),
 )
 
 

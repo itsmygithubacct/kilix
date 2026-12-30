@@ -267,6 +267,12 @@ class AgentArgvTests(unittest.TestCase):
         # A developer's temporary directory may itself be inside a checkout.
         # Give this fixture its own trust boundary rather than inheriting it.
         subprocess.run(["git", "init", "-q", self.directory.name], check=True)
+        # These cases pin qwen-omp's default flags, so no sizer selection
+        # applies; test_omp_launch covers the sizer's selection.
+        import omp_hardware
+        unassigned = mock.patch.object(omp_hardware, "selection_for_launch", return_value=None)
+        unassigned.start()
+        self.addCleanup(unassigned.stop)
 
     def argv(self, agent, *extra, yolo_setting=False):
         client = FakeClient()

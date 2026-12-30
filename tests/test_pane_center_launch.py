@@ -95,6 +95,37 @@ class RouteTests(Fixture):
         self.assertEqual(json.loads(output), {'schema': 'kilix.panes.error/v1',
                                               'code': 'caller_context_unverified'})
 
+    def test_shared_server_lists_the_kilix_that_holds_every_codex(self):
+        self.process(100, self.kitty, ['tool'], {}, parent=200)
+        self.process(200, self.kitty, ['codex', 'app-server'], {}, parent=1)
+        self.process(300, self.kitty, ['codex'], {**self.stale, **self.broker_identity}, parent=301)
+        self.process(301, self.broker, [str(self.broker), '--runtime-dir', str(self.runtime),
+                                        'run', '--id', SID, '--', 'codex'], {}, parent=1)
+        for pid, name in ((100, 'python3'), (200, 'codex'), (300, 'codex'), (301, 'kitty-pty-broke')):
+            (self.proc / f'{pid}/comm').write_text(name + '\n')
+        env = {**self.stale, **self.broker_identity, 'KILIX_KITTEN': str(self.new_kitten),
+               'KILIX_RC_PASSWORD': 'stale-secret'}
+        with mock.patch.object(caller_context, '_PROC', self.proc), \
+                mock.patch.object(caller_context.os, 'getpid', return_value=100):
+            result, execute, output = self.dispatch(env, parent=200, snapshot=[])
+            self.assertEqual(result, 0, output)
+            environment = execute.call_args.args[2]
+            self.assertEqual(self.route(environment), {**self.fresh_route(), 'KITTY_WINDOW_ID': None})
+            for name in ('KITTY_WINDOW_ID', 'KITTY_PTY_BROKER_SESSION', 'KILIX_RC_PASSWORD'):
+                self.assertNotIn(name, environment)
+            # The interactive center and everything that names a pane need the caller.
+            # So does the text of the panes, which the list can print too.
+            for arguments in ([], ['dump', '3'], ['send', '3', 'text'], ['close', '3'],
+                              ['list', '--lines', '5'], ['list', '--lines=5'], ['ls', '-n5'],
+                              ['list', '--screen'], ['list', '--json', '--li', '5'], ['--json', 'list']):
+                with self.subTest(arguments=arguments), mock.patch.dict(os.environ, env, clear=True), \
+                        mock.patch.object(launch.os, 'execvpe') as execute, \
+                        contextlib.redirect_stdout(io.StringIO()), \
+                        contextlib.redirect_stderr(io.StringIO()) as refusal:
+                    self.assertEqual(launch.main(arguments), 1)
+                    execute.assert_not_called()
+                    self.assertIn('can only list', refusal.getvalue())
+
 
 class HostDispatchTests(unittest.TestCase):
     def setUp(self):
@@ -139,10 +170,11 @@ class HostDispatchTests(unittest.TestCase):
             'assert ctypes.CDLL(None).prctl(15, b"codex", 0, 0, 0) == 0\n'
             'raise SystemExit(subprocess.call(sys.argv[2:]))\n')
         result = subprocess.run([sys.executable, '-c', server, 'app-server',
-            str(ROOT / 'kilix'), 'panes', 'list', '--json'], env=self.env,
+            str(ROOT / 'kilix'), 'panes', 'dump', '3'], env=self.env,
             capture_output=True, text=True, timeout=5)
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(json.loads(result.stdout)['code'], 'caller_context_unverified')
+        # Not `list`: that has an answer where a real Codex is open in Kilix.
+        self.assertEqual((result.returncode, result.stdout), (1, ''))
+        self.assertIn('shared Codex app-server has no verified caller pane', result.stderr)
         self.assertIn('--no-daemon', result.stderr)
         self.assertEqual(list(self.home.iterdir()), [])
 

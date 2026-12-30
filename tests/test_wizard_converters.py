@@ -55,6 +55,7 @@ class ConverterTests(unittest.TestCase):
 
     def test_listing_and_staging_never_prepare_or_acquire_software_or_models(self):
         with tempfile.TemporaryDirectory() as directory, \
+                patch.object(converters, 'ENCODEC_HELPER', Path(directory) / 'absent'), \
                 patch.object(wizard, 'state_root', return_value=Path(directory)), \
                 patch.object(wizard, 'sizing', return_value=({}, None, 'Not measured.')), \
                 patch.object(converters, 'prepare_converters') as prepare, \
@@ -92,6 +93,33 @@ class EncodecTests(unittest.TestCase):
             patcher = patch.object(converters, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    def test_wizard_with_os_helper_only_reads_the_archive_size(self):
+        # Exercise the installed OS path even on a standalone Kilix checkout.
+        assets = [dict(id=spec.asset_id, label=spec.asset_id, provider='test',
+                       installed_bytes=20, temporary_bytes=30, download_bytes=10)
+                  for spec in self.specs]
+        catalogue = Mock()
+        catalogue.require_asset.side_effect = {spec.asset_id: spec for spec in self.specs}.__getitem__
+        query = [str(self.helper), '--download-bytes']
+        response = subprocess.CompletedProcess(query, 0, '504180781\n', '')
+        with patch.object(wizard, 'state_root', return_value=self.root / 'wizard'), \
+                patch.object(wizard, 'catalog', return_value=assets), \
+                patch('kilix_sdk._content_runtime.apps_root', return_value=self.store), \
+                patch.object(cm, '_verified_catalog', return_value=catalogue), \
+                patch('subprocess.run', return_value=response) as run, \
+                patch.object(converters, 'prepare_encodec') as prepare:
+            page, = wizard.pages(measure=False)
+            self.assertEqual(page['converter_bytes'], 504180781)
+            self.assertEqual(set(page['converter_models']), converters.ENCODEC_MODELS)
+            run.assert_called_once_with(query, capture_output=True, text=True, timeout=5)
+            run.reset_mock()
+            wizard.apply('audio', [], 'no')
+            run.assert_called_once_with(query, capture_output=True, text=True, timeout=5)
+            self.assertEqual(wizard.answers()['audio']['answer'], 'no')
+            self.assertNotIn('audio', wizard.pending())
+        prepare.assert_not_called()
+        self.assertFalse(self.store.exists())
 
     def test_size_and_defer_do_not_create_store_or_start_installer(self):
         with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, '239108136', '')) as run:

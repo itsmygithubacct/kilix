@@ -90,10 +90,11 @@ locker sets logind's `LockedHint`. A locker started some other way that does
 not set the hint is not seen; Pleb's `pleb-lock` sets the hint itself when no
 supervised locker does.
 
-Suspend, hibernate and shutdown forget the key before they happen. The
-custodian holds a logind delay inhibitor; when logind announces the
-transition, the custodian wipes the key and only then releases the inhibitor,
-so the key is gone before memory is frozen or a hibernation image is written.
+When the custodian handles a logind sleep or shutdown announcement, it
+invalidates pending deposits and wipes every held custody buffer before it
+releases its delay inhibitor. Logind limits how long it waits. Deposit parsing,
+key derivation and decryption can leave other copies in process memory, so
+the custodian cannot guarantee their exclusion from a hibernation image.
 The inhibitor is taken again on resume, and a cancelled or failed transition
 has forgotten the key all the same. As a backstop, any growth of the boot-time
 clock past the monotonic clock, which happens only while the system sleeps,

@@ -24,7 +24,7 @@ import json
 import os
 import subprocess
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Iterable, Iterator, Mapping, Sequence
 
 try:
@@ -153,6 +153,8 @@ class OSWindow:
 @dataclass(frozen=True)
 class Workspace:
     os_windows: tuple[OSWindow, ...] = ()
+    #: Listed for a caller whose pane nobody can name; see :func:`snapshot`.
+    caller_unknown: bool = False
 
     def tabs(self) -> Iterator[Tab]:
         """Every tab, in engine order."""
@@ -252,6 +254,8 @@ class Workspace:
         Prefers the engine's own ``is_self``; falls back to
         ``KITTY_WINDOW_ID`` so the answer survives a payload without it.
         """
+        if self.caller_unknown:
+            return None
         for pane in self.panes():
             if pane.is_self:
                 return pane
@@ -439,9 +443,33 @@ def _pane(raw: Mapping[str, Any], tab_id: int, os_window_id: int) -> Pane:
     )
 
 
-def snapshot(*, timeout: float = 2.0) -> Workspace:
-    """Query the live engine once and build a :class:`Workspace`."""
-    return parse(load_state(timeout=timeout))
+def snapshot(*, timeout: float = 2.0, listing: bool = False) -> Workspace:
+    """Query the live engine once and build a :class:`Workspace`.
+
+    ``listing`` is for a command that shows the list and does nothing else. It
+    also works for a tool of a shared Codex server: the answer is then the one
+    Kilix that holds every open Codex, and :meth:`Workspace.me` is ``None``.
+    """
+    environment = _shared_server_environment() if listing else None
+    workspace = parse(load_state(timeout=timeout, environment=environment))
+    return replace(workspace, caller_unknown=True) if environment else workspace
+
+
+def _shared_server_environment() -> dict[str, str] | None:
+    """Where a shared Codex server's tool lists panes; ``None`` in a pane."""
+    from kilix_sdk.caller_context import (CallerContextError, SharedServerError,
+                                          require_pane_local)
+    from kilix_sdk.frontend_context import listing_environment
+    try:
+        require_pane_local()
+    except SharedServerError:
+        try:
+            return listing_environment()
+        except CallerContextError as exc:
+            raise PaneError(str(exc)) from None
+    except CallerContextError:
+        pass            # _run decides, and says why
+    return None
 
 
 # --- operations ------------------------------------------------------------
@@ -449,7 +477,8 @@ def snapshot(*, timeout: float = 2.0) -> Workspace:
 def _run(args: Sequence[str], *, authenticated: bool = True,
          via_tty: bool = False,
          timeout: float = 2.0,
-         stdin: bytes | None = None) -> subprocess.CompletedProcess[str]:
+         stdin: bytes | None = None,
+         environment: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """One ``kitten @`` invocation.  The only place in Kilix that runs one.
 
     ``via_tty`` drops ``KITTY_LISTEN_ON`` from the child environment, which
@@ -459,18 +488,22 @@ def _run(args: Sequence[str], *, authenticated: bool = True,
 
     ``stdin`` is bytes for the kitten's standard input, as they are; the
     replies are still text.
+
+    ``environment`` replaces this pane's own route, for the list of
+    :func:`snapshot` only.
     """
     from kilix_sdk.frontend_context import refresh
     from kilix_sdk.caller_context import CallerContextError
-    try:
-        refresh()
-    except CallerContextError as exc:
-        raise PaneError(str(exc)) from None
+    env = environment
+    if env is None:
+        try:
+            refresh()
+        except CallerContextError as exc:
+            raise PaneError(str(exc)) from None
     command = [KITTEN, "@"]
-    password_file = os.environ.get('KILIX_RC_PASSWORD_FILE') or RC_PASSWORD_FILE
+    password_file = (env or os.environ).get('KILIX_RC_PASSWORD_FILE') or RC_PASSWORD_FILE
     if authenticated and password_file:
         command.extend(["--password-file", password_file])
-    env = None
     if via_tty:
         env = os.environ.copy()
         env.pop("KITTY_LISTEN_ON", None)
@@ -817,12 +850,14 @@ def send_bytes(target: int | str, data: bytes) -> None:
 
 # --- helpers absorbed from config/remote.py -------------------------------
 
-def load_state(*, timeout: float = 2.0) -> list[dict[str, Any]]:
+def load_state(*, timeout: float = 2.0,
+               environment: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """The raw ``kitten @ ls`` payload."""
-    proc = _run(["ls"], timeout=timeout)
+    proc = _run(["ls"], timeout=timeout, environment=environment) if environment \
+        else _run(["ls"], timeout=timeout)
     if proc.returncode != 0:
         detail = proc.stderr.strip() or f"kitten exited {proc.returncode}"
-        listen = os.environ.get("KITTY_LISTEN_ON", "")
+        listen = (environment or os.environ).get("KITTY_LISTEN_ON", "")
         raise PaneError(
             f"could not query live kilix tabs via KITTY_LISTEN_ON={listen}: "
             f"{detail}")

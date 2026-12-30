@@ -1,0 +1,82 @@
+{
+  "schema": "plebian.models.omp-configuration/v1-development",
+  "resource_source": "provided",
+  "qualification_eligible": false,
+  "hardware_class": "nvidia-about-4gb",
+  "hardware_class_rule": {
+    "name": "nvidia-about-4gb",
+    "gpu_count": 1,
+    "backend": "cuda",
+    "total_bytes_min": 3758096384,
+    "total_bytes_max": 4831838208,
+    "measured_total_bytes": 4294967296,
+    "measured_load_bytes": 3607101440,
+    "context_window": 16384,
+    "fresh_seconds": 300
+  },
+  "hardware_class_rules": [
+    {
+      "name": "nvidia-about-6gb",
+      "gpu_count": 1,
+      "backend": "cuda",
+      "total_bytes_min": 5905580032,
+      "total_bytes_max": 6979321856,
+      "measured_total_bytes": 6442450944,
+      "measured_load_bytes": 3401580544,
+      "context_window": 32768,
+      "fresh_seconds": 300
+    },
+    {
+      "name": "nvidia-about-4gb",
+      "gpu_count": 1,
+      "backend": "cuda",
+      "total_bytes_min": 3758096384,
+      "total_bytes_max": 4831838208,
+      "measured_total_bytes": 4294967296,
+      "measured_load_bytes": 3607101440,
+      "context_window": 16384,
+      "fresh_seconds": 300
+    }
+  ],
+  "gpu": {
+    "index": 0,
+    "total_bytes": 4294967296,
+    "available_bytes": 4215275520
+  },
+  "selection": {
+    "role": "llama.cpp/qwen3.5-4b-q4_k_m",
+    "context_window": 16384,
+    "runtime": "llama.cpp",
+    "backend": "vulkan",
+    "quantization": "Q4_K_M",
+    "edit_mode": "hashline",
+    "prompt": "short-four-tool",
+    "session_tools": [
+      "read",
+      "bash",
+      "edit",
+      "write"
+    ],
+    "mcp_catalog_in_system_context": false,
+    "measured_load_bytes": 3607101440,
+    "server_base_url": "http://127.0.0.1:18084/v1",
+    "weights": {
+      "repository": "unsloth/Qwen3.5-4B-GGUF",
+      "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+      "file": "Qwen3.5-4B-Q4_K_M.gguf",
+      "bytes": 2740937888,
+      "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+      "license": "Apache-2.0"
+    },
+    "launch": {
+      "omit_model_flag": "qwen3.8-max",
+      "omit_tools_flag": true
+    },
+    "files": {
+      "config.yml": "setupVersion: 3\nmodelRoles:\n  default: llama.cpp/qwen3.5-4b-q4_k_m\nread:\n  enabled: true\nbash:\n  enabled: true\nedit:\n  enabled: true\n  mode: hashline\nwrite:\n  enabled: true\ngrep:\n  enabled: false\nglob:\n  enabled: false\ntodo:\n  enabled: false\nask:\n  enabled: false\nweb_search:\n  enabled: false\nastEdit:\n  enabled: false\nastGrep:\n  enabled: false\ndebug:\n  enabled: false\nlaunch:\n  enabled: false\narchive:\n  enabled: false\ncommit:\n  enabled: false\nout:\n  enabled: false\nlsp:\n  enabled: false\nfetch:\n  enabled: false\nspeechgen:\n  enabled: false\ngenerate_image:\n  enabled: false\ncomputer:\n  enabled: false\nratchet:\n  enabled: false\ncheckpoint:\n  enabled: false\ngithub:\n  enabled: false\nsecurity:\n  enabled: false\nfind:\n  enabled: \"off\"\neval:\n  py: false\n  js: false\n  tools:\n    enabled: false\nasync:\n  enabled: false\ntask:\n  maxRecursionDepth: 0\nskillful: false\nskills:\n  enabled: false\npersonality: none\nincludeModelInPrompt: false\nmcp:\n  enableProjectConfig: false\nbrowser:\n  enabled: false\ntools:\n  intentTracing: false\n",
+      "SYSTEM.md": "You are a coding assistant. Help inspect files, run commands, and modify code. You have four tools.\n\n- read: read a file, or a line range, before you change it.\n- write: create a new file, or replace a whole file.\n- edit: change part of an existing file. Read that file first.\n- bash: run a shell command. Use it for ls, rg, find, git, and tests.\n\nBe concise. Show file paths when you work with files. Prefer edit for a change inside an existing file. Use write for a new file.\n",
+      "models.yml": "providers:\n  llama.cpp:\n    baseUrl: http://127.0.0.1:18084/v1\n    api: openai-completions\n    auth: none\n    models:\n      - id: qwen3.5-4b-q4_k_m\n        name: Qwen3.5 4B Q4_K_M (llama.cpp GGUF)\n        reasoning: false\n        input: [text]\n        contextWindow: 16384\n        maxTokens: 8192\n        cost:\n          input: 0\n          output: 0\n          cacheRead: 0\n          cacheWrite: 0\n        compat:\n          supportsStore: false\n          supportsDeveloperRole: false\n          supportsReasoningEffort: false\n          maxTokensField: max_tokens\n          streamIdleTimeoutMs: 1800000\n          extraBody:\n            chat_template_kwargs:\n              enable_thinking: false\n"
+    }
+  },
+  "reason": null
+}
