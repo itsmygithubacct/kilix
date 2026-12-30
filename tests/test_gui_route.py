@@ -109,6 +109,35 @@ class GuiRoute(unittest.TestCase):
             route = Path(gui_route.prepare(str(self.root), str(self.bin/'kilix')))
             self.assertFalse((route/'telegram-desktop').exists())
 
+    def test_only_the_link_a_shell_would_run_gets_a_launcher(self):
+        app = self.root / 'opt/Telegram/Telegram'
+        app.parent.mkdir(parents=True)
+        app.write_text('#!/bin/sh\nexit 0\n')
+        app.chmod(0o700)
+        late, editor = self.root / 'later on PATH', self.root / 'opt/gvim'
+        late.mkdir()
+        # The first "listing" on PATH is an ordinary program, not this app.
+        (self.bin / 'listing').write_text('#!/bin/sh\nexit 0\n')
+        (self.bin / 'listing').chmod(0o700)
+        (late / 'listing').symlink_to(app)
+        (late / 'telegram-desktop').symlink_to(app)
+        # An editor's menu entry names a link to a program on PATH; its other names stay as they are.
+        (self.bin / 'editor.real').write_text('#!/bin/sh\nexit 0\n')
+        (self.bin / 'editor.real').chmod(0o700)
+        (self.bin / 'editor').symlink_to(self.bin / 'editor.real')
+        editor.symlink_to(self.bin / 'editor.real')
+        entries = self.root / 'applications'
+        entries.mkdir()
+        for name, program in (('telegram', app), ('gvim', editor)):
+            (entries / f'{name}.desktop').write_text(
+                f'[Desktop Entry]\nType=Application\nExec={program}\nTerminal=false\n')
+        environment = {**self.env, 'PATH': f'{self.bin}:{late}:/usr/bin:/bin'}
+        with patch.dict(os.environ, environment, clear=True):
+            route = Path(gui_route.prepare(str(self.root), str(self.bin/'kilix')))
+        self.assertTrue((route/'telegram-desktop').exists())
+        for name in ('listing', 'editor', 'editor.real'):
+            self.assertFalse((route/name).exists(), name)
+
     def test_exclusion_and_private_modes(self):
         with patch.dict(os.environ, {**self.env, 'PATH': str(self.bin),
                                      'KILIX_RUN_ALIAS_EXCLUDE_APPS': 'evince'}, clear=True), \
