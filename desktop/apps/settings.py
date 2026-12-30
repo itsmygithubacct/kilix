@@ -309,6 +309,9 @@ SETTING_PAGES = [
         S(shared_settings.CODING_SESSION_GRID_KEY, "Coding sessions in a grid",
           "choice", shared_settings.CODING_SESSION_GRID_DEFAULT,
           list(shared_settings.CODING_SESSION_GRID_CHOICES)),
+        # Text, as an absolute path is a value too.
+        S(shared_settings.TMUX_PROGRAM_KEY, "Sessions run in (tmux, kmux)",
+          "text", shared_settings.TMUX_PROGRAM_DEFAULT, None),
         E("KILIX_BROWSE_BACKEND", "Browser renderer", "choice", "presenter",
           ["presenter", "go"]),
         E("KILIX_RUN_BROWSER_PROFILE", "Persistent browser profile"),

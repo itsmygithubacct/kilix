@@ -7632,8 +7632,26 @@ if [ "${1:-}" = "share" ]; then
 fi
 
 _kilix_register_tmux_server() {
-  python3 -B "$KILIX_HOME/config/tmux_servers.py" register "Kilix sessions" "$1" \
+  python3 -B "$KILIX_HOME/config/tmux_servers.py" register "Kilix sessions" "$1" --program "$_tmux" \
     || echo "kilix: could not record the server for Tmux Manager" >&2
+}
+
+# Which program the session commands start, and its socket. tmux unless the user
+# chose another one with `kilix settings --set tmux_program=...`.
+_kilix_select_tmux() {
+  _tmux_choice="$(python3 -B "$KILIX_HOME/config/tmux_program.py")" || exit 1
+  _tmux="${_tmux_choice%%$'\n'*}"
+  _rundir="$KILIX_SESSION_HOME/tmux"
+  _sock="$_rundir/${_tmux_choice#*$'\n'}"
+  # Programs inside the sessions choose for themselves.
+  unset KILIX_TMUX_PROGRAM
+  command -v "$_tmux" >/dev/null 2>&1 && return
+  if [ "$_tmux" = tmux ]; then
+    echo "kilix $1: needs tmux (session multiplexing) — not found; apt install tmux" >&2
+  else
+    echo "kilix $1: $_tmux not found; it is the tmux_program chosen in kilix settings" >&2
+  fi
+  exit 1
 }
 
 # mux: open a kilix tab that is backed by the private tmux server from the
@@ -7642,16 +7660,11 @@ _kilix_register_tmux_server() {
 # `mux --native` is separate: tmux keeps the programs, and Kilix draws each
 # window as its own tab through control mode. Classic mux stays the default.
 if [ "${1:-}" = "mux" ]; then
-  command -v tmux >/dev/null 2>&1 || {
-    echo "kilix mux: needs tmux (session multiplexing) — not found; apt install tmux" >&2
-    exit 1
-  }
+  _kilix_select_tmux mux
   if [ "$_mux_native" = 1 ]; then
-    _rundir="$KILIX_SESSION_HOME/tmux"
     if mkdir -p "$_rundir"; then chmod 700 "$_rundir" 2>/dev/null || true; fi
-    _sock="$_rundir/tmux.sock"
     _kilix_register_tmux_server "$_sock"
-    exec python3 -B "$KILIX_HOME/config/tmux_native.py" open \
+    KILIX_TMUX_PROGRAM="$_tmux" exec python3 -B "$KILIX_HOME/config/tmux_native.py" open \
       --name "$_mux_name" \
       --socket "$_sock" \
       --config "$KILIX_HOME/config/tmux.conf"
@@ -7660,7 +7673,8 @@ if [ "${1:-}" = "mux" ]; then
        && [ -n "${KITTY_LISTEN_ON:-}" ] && [ -x "$KITTEN" ]; then
     exec "$KITTEN" @ --password-file "$KILIX_RC_PASSWORD_FILE" \
       launch --type=tab --cwd=current --self --tab-title "mux:$_mux_name" \
-      --env KILIX_IN_OVERLAY=1 --env KILIX_STREAM=1 -- "$_self" serve "$_mux_name"
+      --env KILIX_IN_OVERLAY=1 --env KILIX_STREAM=1 --env "KILIX_TMUX_PROGRAM=$_tmux" \
+      -- "$_self" serve "$_mux_name"
   fi
   exec "$_self" serve "$_mux_name"
 fi
@@ -7715,26 +7729,23 @@ fi
 # SSH, e.g.  ssh -t user@host ~/.local/gpu_terminal/sources/kilix/kilix attach
 case "${1:-}" in
   serve|attach|view)
-    command -v tmux >/dev/null 2>&1 || {
-      echo "kilix $1: needs tmux (session multiplexing) — not found; apt install tmux" >&2; exit 1; }
-    _rundir="$KILIX_SESSION_HOME/tmux"
+    _kilix_select_tmux "$1"
     if mkdir -p "$_rundir"; then chmod 700 "$_rundir" 2>/dev/null || true; fi
-    _sock="$_rundir/tmux.sock"
     _tconf="$KILIX_HOME/config/tmux.conf"
     _sub="$1"; shift
     case "${1:-}" in
       ls|list|status)
-        tmux -S "$_sock" list-sessions 2>/dev/null || echo "kilix: no sessions running"
+        "$_tmux" -S "$_sock" list-sessions 2>/dev/null || echo "kilix: no sessions running"
         exit 0 ;;
       kill|clean)
         shift
-        if [ -n "${1:-}" ]; then exec tmux -S "$_sock" kill-session -t "kilix-$1"; fi
+        if [ -n "${1:-}" ]; then exec "$_tmux" -S "$_sock" kill-session -t "kilix-$1"; fi
         # no name: stop everything — text sessions AND any pixel-plane strays
         # (Xvnc/Xvfb/ffmpeg/bridge) left by a SIGKILLed serve.
         python3 -c "import sys;sys.path.insert(0,'$KILIX_HOME/config');import stream;print('kilix: reaped',stream.kill_all(),'stream processes')" 2>/dev/null || true
         python3 -B "$KILIX_HOME/config/tmux_servers.py" unregister "$_sock" \
           || echo "kilix: could not remove the server registry entry" >&2
-        if tmux -S "$_sock" kill-server 2>/dev/null; then
+        if "$_tmux" -S "$_sock" kill-server 2>/dev/null; then
           echo "kilix: stopped tmux sessions"
         fi
         exit 0 ;;
@@ -7754,11 +7765,11 @@ case "${1:-}" in
         echo "  view   (read-only) :  $_self view $_name"
         echo "  another device     :  ssh -t $(id -un)@$(hostname 2>/dev/null || echo HOST) $_self attach $_name"
         _kilix_register_tmux_server "$_sock"
-        exec tmux -S "$_sock" -f "$_tconf" new-session -A -s "$_session" \
+        exec "$_tmux" -S "$_sock" -f "$_tconf" new-session -A -s "$_session" \
           -e KILIX_STREAM=1 -e "KILIX_HOME=$KILIX_HOME" \
           -e "KITTY_CONFIG_DIRECTORY=$KITTY_CONFIG_DIRECTORY" "$_shcmd" ;;
-      attach) exec tmux -S "$_sock" attach-session -t "$_session" ;;
-      view)   exec tmux -S "$_sock" attach-session -r -t "$_session" ;;
+      attach) exec "$_tmux" -S "$_sock" attach-session -t "$_session" ;;
+      view)   exec "$_tmux" -S "$_sock" attach-session -r -t "$_session" ;;
     esac ;;
 esac
 

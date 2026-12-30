@@ -147,13 +147,10 @@ class KilixLauncherTests(unittest.TestCase):
         self.assertIn("_kilix_prefer_installed_tmux_tui", launcher)
         self.assertIn("apt install tmux-tui", launcher)
         self.assertIn(
-            "kilix mux: needs tmux (session multiplexing) — not found; apt install tmux",
+            "kilix $1: needs tmux (session multiplexing) — not found; apt install tmux",
             launcher,
         )
-        self.assertIn(
-            "needs tmux (session multiplexing) — not found; apt install tmux",
-            launcher,
-        )
+        self.assertIn("_kilix_select_tmux mux", launcher)
         self.assertIn("TMUX_TUI_REF", installer)
         self.assertIn("TMUX_CLI_REF", installer)
         self.assertIn("--with-tb", installer)

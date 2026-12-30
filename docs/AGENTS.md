@@ -328,7 +328,8 @@ verify input or completion. `--dry-run` validates without mutation. No-argument
 `kilix tmux` opens the interactive manager. The installed `python3-kilix-tmux`
 package is used first; a checkout uses `third_party/kilix-tmux`.
 `KILIX_TMUX_CLI` and `KILIX_TMUX_MODULE_ROOT` select implementations, never a
-different socket. `--max-bytes N` caps text from `read` and from `type --wait`.
+different socket. `KILIX_TMUX_PROGRAM` names the tmux program to run. For a
+server that Kilix started, the right one is already recorded. `--max-bytes N` caps text from `read` and from `type --wait`.
 
 For Needle tmux, use the dedicated job/tools, not the pane parser:
 `kilix-needle tmux --socket SOCKET --agent --json --yes 'send "TEXT" to %3'`.

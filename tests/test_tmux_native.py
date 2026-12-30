@@ -438,7 +438,7 @@ class LauncherTests(unittest.TestCase):
         launcher = ROOT / "kilix"
         text = launcher.read_text()
         self.assertIn(
-            "kilix mux: needs tmux (session multiplexing) — not found; apt install tmux",
+            "kilix $1: needs tmux (session multiplexing) — not found; apt install tmux",
             text,
         )
         self.assertIn('exec "$_self" serve "$_mux_name"', text)

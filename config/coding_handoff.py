@@ -18,6 +18,7 @@ from threading import Thread
 
 from coding_launch import PROVIDERS, identity, private_root
 from coding_resume import clean_environment, log_identity, resume_argv
+import tmux_program
 from tmux_servers import register as register_tmux_server
 from tmux_servers import unregister as unregister_tmux_server
 
@@ -234,9 +235,10 @@ def prepare(window, background):
         receipt = directory / 'receipt.json'
         record.update(state='preparing', receipt=str(receipt))
         if background:
-            tmux = shutil.which('tmux')
+            program = tmux_program.selected()
+            tmux = shutil.which(program)
             if not tmux:
-                raise ValueError('tmux is not installed; original session retained')
+                raise ValueError(program + ' is not installed; original session retained')
             record.update(tmux=tmux, socket=str(handoff_socket(directory)),
                           tmux_session=record['provider'] + '-' + record['session_id'][:32])
             record['attach'] = shlex.join([tmux, '-S', record['socket'], 'attach-session', '-t', record['tmux_session']])
@@ -257,7 +259,8 @@ def prepare(window, background):
                     raise ValueError('replacement worker did not become ready')
                 register_tmux_server(
                     record['provider'] + ' ' + record['session_id'],
-                    record['socket'], attach=record['attach'])
+                    record['socket'], attach=record['attach'],
+                    program='tmux' if program == 'tmux' else tmux)
             else:
                 record['state'] = 'waiting'; write(receipt, record)
             return {'receipt': str(receipt), 'processes': record['processes'],

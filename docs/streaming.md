@@ -18,6 +18,17 @@ kilix view work        # attach READ-ONLY (a safe way to let someone watch)
 kilix serve ls         # list sessions   ·   kilix serve kill work
 ```
 
+These sessions run in tmux. To use kmux instead:
+
+```bash
+kilix settings --set tmux_program=kmux     # or tmux, or an absolute path
+```
+
+It applies to `kilix serve`, `attach`, `view` and `mux`, and to a coding pane sent to
+the background. Each program has a server of its own, so sessions that are already
+running stay in the other one. Set the old value again to reach them. A shell alias for
+`tmux` has no effect on Kilix. The Tmux Manager lists only tmux servers.
+
 This runs a **private tmux server** (its own socket under the kilix runtime dir —
 your `~/.tmux.conf` is never touched) that keeps the session alive across
 disconnects and lets several devices attach at once. Text, colors, and inline
