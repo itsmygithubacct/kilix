@@ -56,7 +56,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\test-cli.ps1 -ApplicationD
 powershell -NoProfile -ExecutionPolicy Bypass -File .\test-system-load.ps1 -ApplicationDirectory ..\src\dist\kilix
 ```
 
-The build uses a separate per-user MSYS2 MinGW64 toolchain under
+The build uses a separate per-user MSYS2 UCRT64 toolchain under
 `%USERPROFILE%\kilix-build\msys64`. It compiles Windows PE executables and native
 Windows CPython extensions. The application does not require MSYS2 or a Linux
 kernel at runtime. No global PATH changes, administrator rights, or reboot are

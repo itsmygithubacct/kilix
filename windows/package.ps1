@@ -22,12 +22,12 @@ $bash = Join-Path $ToolchainDirectory 'usr\bin\bash.exe'
 $cygpath = Join-Path $ToolchainDirectory 'usr\bin\cygpath.exe'
 if (!(Test-Path -LiteralPath $bash)) { throw 'Run provision-engine-toolchain.ps1 first.' }
 & (Join-Path $PSScriptRoot 'fetch-conpty.ps1') -OutputDirectory (Join-Path $EngineDirectory 'kitty\launcher')
-& (Join-Path $PSScriptRoot 'fetch-font.ps1') -OutputDirectory (Join-Path $EngineDirectory 'fonts') -Python (Join-Path $ToolchainDirectory 'mingw64\bin\python.exe')
+& (Join-Path $PSScriptRoot 'fetch-font.ps1') -OutputDirectory (Join-Path $EngineDirectory 'fonts') -Python (Join-Path $ToolchainDirectory 'ucrt64\bin\python.exe')
 $scriptPath = & $cygpath -u (Join-Path $PSScriptRoot 'package.sh')
 if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve package script path.' }
 $enginePath = & $cygpath -u $EngineDirectory
 if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve engine source path.' }
-$env:MSYSTEM = 'MINGW64'
+$env:MSYSTEM = 'UCRT64'
 $env:CHERE_INVOKING = '1'
 if ($StageExisting) { & $bash -l $scriptPath $enginePath --stage-existing }
 else { & $bash -l $scriptPath $enginePath }
@@ -46,7 +46,7 @@ if ($CompanionArchive) {
 }
 Write-KilixJson (Join-Path $artifact 'release.json') @{ channel = $Channel; version = '0.2.2'; architecture = 'x64' }
 & (Join-Path $PSScriptRoot 'sign-package.ps1') -ApplicationDirectory $artifact -CertificateThumbprint $CertificateThumbprint -TimestampServer $TimestampServer
-& (Join-Path $ToolchainDirectory 'mingw64/bin/python.exe') (Join-Path $PSScriptRoot 'package-manifest.py') $artifact
+& (Join-Path $ToolchainDirectory 'ucrt64/bin/python.exe') (Join-Path $PSScriptRoot 'package-manifest.py') $artifact
 if ($LASTEXITCODE -ne 0) { throw 'Final manifest generation failed.' }
 if ($CertificateThumbprint) {
     & (Join-Path $PSScriptRoot 'sign-package.ps1') -ApplicationDirectory $artifact -CertificateThumbprint $CertificateThumbprint -TimestampServer $TimestampServer -SignManifestOnly

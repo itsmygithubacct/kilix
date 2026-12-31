@@ -3,7 +3,7 @@
 set -euo pipefail
 engine_source=${1:?Pass the Windows engine source directory in MSYS path form}
 cd -- "$engine_source"
-export PATH="/mingw64/bin:$PATH"
+export PATH="/ucrt64/bin:$PATH"
 export PYTHONUTF8=1
 export GOMAXPROCS=2
 python -c 'import sys; assert sys.platform == "win32", sys.platform; print(sys.version); print(sys.executable)'

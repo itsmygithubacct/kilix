@@ -4,8 +4,8 @@ set -euo pipefail
 windows_source=$(cd -- "$(dirname -- "$0")" && pwd)
 engine_source=${1:?Pass the engine source directory}
 cd -- "$engine_source"
-export PATH="/mingw64/bin:$PATH" PYTHONUTF8=1 GOMAXPROCS=2
-export MINGW_ROOT=/mingw64
+export PATH="/ucrt64/bin:$PATH" PYTHONUTF8=1 GOMAXPROCS=2
+export MINGW_ROOT=/ucrt64
 export PYVER
 PYVER=$(python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
 PYVER=${PYVER//$'\r'/}
@@ -41,9 +41,9 @@ cp "$windows_source/licenses/"* "$destination/licenses/"
 cp LICENSE WINDOWS-PORT-NOTICE "$destination/licenses/"
 if [[ -f WINDOWS-PTY-BROKER-NOTICE ]]; then cp WINDOWS-PTY-BROKER-NOTICE "$destination/licenses/"; fi
 mkdir -p "$destination/licenses/mingw"
-cp -r /mingw64/share/licenses/. "$destination/licenses/mingw/"
+cp -r /ucrt64/share/licenses/. "$destination/licenses/mingw/"
 mkdir -p "$destination/fontconfig"
-cp -r /mingw64/etc/fonts/. "$destination/fontconfig/"
+cp -r /ucrt64/etc/fonts/. "$destination/fontconfig/"
 cp __main__.py "$destination/"
 cp kitty/child.py "$destination/kitty/"
 cp kitty/shell_integration.py "$destination/kitty/"
@@ -58,7 +58,7 @@ cp kitty/fast_data_types.so kitty/fast_data_types.pyd kitty/glfw-win32.so kitty/
 cp kitty/launcher/conpty.dll kitty/launcher/OpenConsole.exe "$destination/kitty/launcher/"
 # The engine's minimal distribution drops tkinter. Restore the relocatable GUI
 # runtime for the catalog chooser, including _tkinter on --stage-existing builds.
-cp -r "/mingw64/lib/python$PYVER/tkinter" "$destination/pylib/lib/python$PYVER/"
+cp -r "/ucrt64/lib/python$PYVER/tkinter" "$destination/pylib/lib/python$PYVER/"
 tk_module=$(python -c 'import _tkinter; print(_tkinter.__file__)')
 tk_module=$(cygpath -u "${tk_module//$'\r'/}")
 mkdir -p "$destination/pylib/lib/python$PYVER/lib-dynload"
@@ -71,11 +71,11 @@ for toolkit in tcl tk; do
     if [[ -d "$destination/pylib/lib/$toolkit$version" ]]; then
         chmod -R u+w "$destination/pylib/lib/$toolkit$version"
     fi
-    cp -r "/mingw64/lib/$toolkit$version" "$destination/pylib/lib/"
+    cp -r "/ucrt64/lib/$toolkit$version" "$destination/pylib/lib/"
 done
-if [[ -d /mingw64/lib/tcl8 ]]; then
+if [[ -d /ucrt64/lib/tcl8 ]]; then
     if [[ -d "$destination/pylib/lib/tcl8" ]]; then chmod -R u+w "$destination/pylib/lib/tcl8"; fi
-    cp -r /mingw64/lib/tcl8 "$destination/pylib/lib/"
+    cp -r /ucrt64/lib/tcl8 "$destination/pylib/lib/"
 fi
 python -c 'import _tkinter, json, pathlib, sys; pathlib.Path(sys.argv[1], "tk-runtime.json").write_text(json.dumps({"tcl": "pylib/lib/tcl" + _tkinter.TCL_VERSION, "tk": "pylib/lib/tk" + _tkinter.TK_VERSION}) + "\n", encoding="utf-8")' "$destination"
 declare -A tk_seen
@@ -85,9 +85,9 @@ for ((i=0; i<${#tk_queue[@]}; i++)); do
         key=${dll,,}
         [[ -n ${tk_seen[$key]:-} ]] && continue
         tk_seen[$key]=1
-        if [[ -f /mingw64/bin/$dll ]]; then
-            cp "/mingw64/bin/$dll" "$destination/kitty/launcher/"
-            tk_queue+=("/mingw64/bin/$dll")
+        if [[ -f /ucrt64/bin/$dll ]]; then
+            cp "/ucrt64/bin/$dll" "$destination/kitty/launcher/"
+            tk_queue+=("/ucrt64/bin/$dll")
         fi
     done < <(objdump -p "${tk_queue[$i]}" | awk '/DLL Name/{print $3}')
 done

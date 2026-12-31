@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
-    [string]$Python = "$env:USERPROFILE\kilix-build\msys64\mingw64\bin\python.exe"
+    [string]$Python = "$env:USERPROFILE\kilix-build\msys64\ucrt64\bin\python.exe"
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
