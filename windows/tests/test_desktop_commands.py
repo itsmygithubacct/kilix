@@ -418,7 +418,7 @@ class DesktopIntegrationTests(unittest.TestCase):
             entry.write_text('# pinned controller\n')
             for name in ('__init__.py', 'windows.py'):
                 shutil.copy2(CONFIG / 'kilix_sdk' / name, config / 'kilix_sdk' / name)
-            for name in ('remote.py', 'session_grid.py', 'tmux_control.py', 'content_models.py', 'kilix_clock_settings.py', 'agent_fixture.py',
+            for name in ('remote.py', 'session_grid.py', 'tmux_control.py', 'tmux_servers.py', 'content_models.py', 'kilix_clock_settings.py', 'agent_fixture.py',
                          'terminal_video.py', 'terminal_video_errors.lua', 'coding_launch.py'):
                 (config / name).write_text('# fixture ' + name + '\n')
             (config / 'coding_clients.json').write_text('{"clients": []}\n')
