@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a public, model-free companion bundle from checksum-pinned sources."""
+"""Create a model-free companion bundle from pinned sources."""
 import argparse
 import gzip
 import json
@@ -46,11 +46,16 @@ def provision(output, cache, with_apps=False, kitten=None):
         if kitten:
             add_kitten(tree, kitten)
         (tree / 'source-revisions.json').write_text(json.dumps(selected, indent=2) + '\n')
+        description = ('Pinned companion source with optional applications.' if with_apps
+                       else 'Public pinned companion source.')
         (tree / 'README-bundle.txt').write_text(
-            'Public pinned companion source. No models or acceptance receipts.\n'
+            f'{description} No models or acceptance receipts.\n'
             'Needle apps.py includes the host reviewed Plant Grower/Tic-tac-toe vocabulary delta.\n')
         archive = work / 'companion.tar.gz'
         def public_metadata(member):
+            # Verified carriers materialize Git checkouts, including submodules.
+            if '.git' in Path(member.name).parts:
+                return None
             member.uid = member.gid = member.mtime = 0
             member.uname = member.gname = ''
             member.pax_headers = {}
@@ -69,7 +74,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--cache', type=Path, default=Path.home() / '.cache/kilix-wsl/sources')
-    parser.add_argument('--with-apps', action='store_true', help='Include implemented app sources; setup still selects what to build')
+    parser.add_argument('--with-apps', action='store_true',
+                        help='Include optional apps. Requires a verified source carrier covering Playalong and Needle.')
     parser.add_argument('--kitten', type=Path, help='Output directory of windows/build-kitten.sh for kilix image')
     args = parser.parse_args()
     provision(args.output, args.cache, args.with_apps, args.kitten)

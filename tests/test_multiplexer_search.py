@@ -7,11 +7,26 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from unittest.mock import patch
 
 import test_multiplexer_boundaries as fixture
+
+
+class CapturedDriverTests(unittest.TestCase):
+    def test_compiler_client_loads_without_owner_sdk(self):
+        # Keep the driver isolated from the checkout and any installed Kilix.
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ('multiplexer_search.py', 'multiplexer_build_guards.py'):
+                shutil.copyfile(fixture.ROOT / 'config' / name, Path(tmp) / name)
+            result = subprocess.run(
+                [sys.executable, '-I', '-B', '-S', '-c',
+                 'import sys; sys.path.insert(0, sys.argv[1]); '
+                 'from multiplexer_search import request_search', tmp],
+                cwd=tmp, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class SearchTests(fixture.InstalledBuildTests):
@@ -496,8 +511,11 @@ class SearchTests(fixture.InstalledBuildTests):
                     self.assertEqual(self.value(), 3)
 
 
-def load_tests(_loader, _suite, _pattern):
-    return unittest.TestSuite(SearchTests(name) for name in SearchTests.__dict__ if name.startswith('test_'))
+def load_tests(loader, _suite, _pattern):
+    suite = loader.loadTestsFromTestCase(CapturedDriverTests)
+    # The base class's installed-package cases run in test_multiplexer_boundaries.
+    suite.addTests(SearchTests(name) for name in SearchTests.__dict__ if name.startswith('test_'))
+    return suite
 
 
 if __name__ == '__main__':

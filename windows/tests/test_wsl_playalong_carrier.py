@@ -43,6 +43,15 @@ class PlayalongCarrierTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'requires a configured verified source carrier'):
                     catalog_sources.materialize(['apps/kilix-playalong'], root/'source', root/'cache')
 
+    def test_missing_app_carrier_is_reported_before_downloading_other_sources(self):
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(catalog_sources, '_playalong_carrier', return_value=False), \
+                patch.object(catalog_sources, '_needle_carrier', return_value=False), \
+                patch.object(catalog_sources, 'download', side_effect=AssertionError('premature download')):
+            root = Path(temp)
+            with self.assertRaisesRegex(ValueError, 'verified source carrier: apps/kilix-playalong'):
+                catalog_sources.materialize(['needle', 'apps/kilix-playalong'], root / 'source', root / 'cache')
+
     def test_carrier_refusal_never_falls_back_to_network(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

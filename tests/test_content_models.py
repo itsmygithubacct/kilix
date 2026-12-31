@@ -912,6 +912,19 @@ raise SystemExit(result)
         self.assertIn("packaged catalog bytes", errors.getvalue())
         self.assertFalse((self.root / "apps").exists())
 
+    def test_playalong_worker_can_query_models_with_python_safe_path(self):
+        asset = "basic-pitch-icassp-2022-onnx"
+        root = self.root / "content"
+        env = sandbox_env(HOME=str(self.root), GPU_TERMINAL_HOME=str(self.stack_home),
+                          PYTHONSAFEPATH="1", PYTHONPATH=str(self.root / "provider"),
+                          PYTHONDONTWRITEBYTECODE="1")
+        result = subprocess.run([str(ROOT / "kilix"), "models", "--root", str(root),
+                                 "show", asset], cwd=self.root, env=env, text=True,
+                                capture_output=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["binding"]["asset_id"], asset)
+        self.assertFalse(root.exists())
+
     def test_list_and_show_are_read_only_on_real_packaged_authority(self):
         payload = None
         for command in (["list"], ["show", "encodec-24khz-stateful"]):

@@ -11,16 +11,6 @@ import stat
 import struct
 
 from multiplexer_build_guards import BuildBoundaryChanged, search_identity, search_roots
-try:
-    from kilix_sdk import hostproc
-except ImportError:
-    # Loaded by file path (tests, standalone tools) without its package on
-    # sys.path: hostproc needs only the standard library, so load it the same way.
-    import importlib.util as _hostproc_util
-    _hostproc_spec = _hostproc_util.spec_from_file_location(
-        "kilix_sdk_hostproc", os.path.join(os.path.dirname(os.path.abspath(__file__)), "kilix_sdk", "hostproc.py"))
-    hostproc = _hostproc_util.module_from_spec(_hostproc_spec)
-    _hostproc_spec.loader.exec_module(hostproc)
 
 MAX_PACKET = 65536
 
@@ -162,6 +152,20 @@ class SearchHistory:
         os.close(self.fd)
 
 
+def _owner_hostproc():
+    """The captured compiler helper only sends requests and has no SDK."""
+    try:
+        from kilix_sdk import hostproc
+    except ImportError:
+        # Standalone owners can load the module by path without the SDK on sys.path.
+        import importlib.util
+        path = Path(__file__).resolve().parent / 'kilix_sdk' / 'hostproc.py'
+        spec = importlib.util.spec_from_file_location('kilix_sdk_hostproc', path)
+        hostproc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hostproc)
+    return hostproc
+
+
 class SearchAdmission:
     """The build owner acknowledges search registration before GCC starts.
 
@@ -173,6 +177,7 @@ class SearchAdmission:
 
     def __init__(self, endpoint, snapshot, diagnostics, check):
         self.snapshot, self.diagnostics, self.operation_check = snapshot, diagnostics, check
+        self._hostproc = _owner_hostproc()
         self.history = SearchHistory()
         self.pending = []
         self.received = {}
@@ -227,7 +232,7 @@ class SearchAdmission:
                 raise BuildBoundaryChanged('extra compiler search request record')
             raw = self.received[peer]
             try:
-                pid, uid, _gid = hostproc.peer_credentials(peer)
+                pid, uid, _gid = self._hostproc.peer_credentials(peer)
             except OSError as error:
                 raise BuildBoundaryChanged('compiler search requester identity is unreadable') from error
             if pid is None or pid <= 0 or uid != os.geteuid():
@@ -238,7 +243,7 @@ class SearchAdmission:
                     break
                 if ancestor <= 1:
                     raise BuildBoundaryChanged('compiler search requester is not owned')
-                parent = hostproc.parent_pid(ancestor)
+                parent = self._hostproc.parent_pid(ancestor)
                 if parent is None:
                     raise BuildBoundaryChanged('compiler search requester ancestry is unreadable')
                 ancestor = parent

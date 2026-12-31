@@ -9,6 +9,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SHARED = ROOT / 'wsl-bin'
+# The bridge execs this script in a new interpreter. Restore the sibling
+# module directory here too when Python omits the script directory.
+if __name__ == '__main__' and getattr(sys.flags, 'safe_path', False):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(SHARED / 'config'))
 
 

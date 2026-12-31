@@ -143,6 +143,17 @@ class StagedCommandsTests(unittest.TestCase):
                 sleeper.terminate()
                 sleeper.wait(timeout=5)
 
+    def test_playalong_worker_can_query_staged_models_with_python_safe_path(self):
+        asset = 'basic-pitch-icassp-2022-onnx'
+        root = self.home / 'content'
+        env = dict(self.env, PYTHONSAFEPATH='1', PYTHONPATH=str(self.home / 'provider'))
+        result = subprocess.run([str(self.root / 'wsl-bin/kilix'), 'models', '--root', str(root),
+                                 'show', asset], cwd=self.home, env=env, text=True,
+                                capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['binding']['asset_id'], asset)
+        self.assertFalse(root.exists())
+
     def test_models_use_companion_root_without_installation_or_receipts(self):
         data = json.loads(self.checked('models', 'list').stdout)
         self.assertEqual(data['root'], str(self.home / '.local/share/kilix-wsl/content'))

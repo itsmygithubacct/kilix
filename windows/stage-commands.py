@@ -22,20 +22,19 @@ def stage(destination):
     for source in (SOURCE.parent / 'config').glob('agent_*.py'):
         shutil.copy2(source, config / source.name)
     copy_tree(SOURCE.parent / 'config' / 'kilix_sdk', config / 'kilix_sdk')
-    # The Debian package owns the controller. A Windows bundle still needs the
-    # pinned tree; a fixture that has not initialised the pin keeps config/.
-    pinned = SOURCE.parent / 'third_party' / 'kilix-tmux' / 'kilix_tmux'
-    bundled = SOURCE.parent / 'config' / 'kilix_tmux'
-    copy_tree(pinned if pinned.is_dir() else bundled, config / 'kilix_tmux')
     shutil.copy2(SOURCE.parent / 'kilix-settings', shared / 'kilix-settings')
     (shared / 'scripts').mkdir(exist_ok=True)
     shutil.copy2(SOURCE.parent / 'scripts/transcript-view.py', shared / 'scripts/transcript-view.py')
-    for name in ('kilix-content', 'kilix-transcript-clean'):
+    # tmux_control.py deliberately ignores old config/kilix_tmux copies.
+    # Without a system package WSL needs the same pin layout as a checkout.
+    for name, code in (('kilix-content', 'src'), ('kilix-transcript-clean', 'src'),
+                       ('kilix-tmux', 'kilix_tmux')):
         source = SOURCE.parent / 'third_party' / name
-        if not (source / 'LICENSE').is_file() or not (source / 'src').is_dir():
+        if (not (source / 'LICENSE').is_file() or not (source / code).is_dir()
+                or (name == 'kilix-tmux' and not (source / code / '__main__.py').is_file())):
             raise ValueError(f'Initialize the pinned third_party/{name} submodule before packaging')
         target = shared / 'third_party' / name
-        copy_tree(source / 'src', target / 'src')
+        copy_tree(source / code, target / code)
         for filename in ('LICENSE', 'NOTICE', 'README.md', 'VERSION'):
             if (source / filename).is_file():
                 shutil.copy2(source / filename, target / filename)

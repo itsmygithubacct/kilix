@@ -26,11 +26,16 @@ def write_bundle(args, output):
             repo = roots[name] / relative
             # Include each game's assets and notices, and the exact dependency
             # revisions recorded below it. No working-tree build products.
-            data = subprocess.check_output(['git', '-C', str(repo), 'archive', revision])
+            # Git must include the prefix in PAX headers for long filenames.
+            # Keep Unix scripts usable when exporting from a CRLF checkout.
+            data = subprocess.check_output([
+                'git', '-C', str(repo), '-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
+                'archive', '--prefix=' + prefix + '/', revision])
             with tarfile.open(fileobj=io.BytesIO(data)) as source:
                 for member in source:
+                    if member.isdir() and member.name == prefix:
+                        continue
                     contents = source.extractfile(member) if member.isfile() else None
-                    member.name = prefix + '/' + member.name
                     archive.addfile(member, contents)
         if args.needle_model:
             if not args.needle_model.is_dir() or args.needle_model.is_symlink():

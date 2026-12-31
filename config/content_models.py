@@ -39,6 +39,11 @@ import subprocess
 import tempfile
 import unicodedata
 
+# Playalong workers set PYTHONSAFEPATH. Resolve the SDK beside this script
+# when launched directly, including from a private worker directory.
+if __name__ == "__main__" and getattr(sys.flags, "safe_path", False):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from kilix_sdk._content_runtime import apps_root, normalized_root
 
 # A rendered first-use screen is licence text, not a document; anything past

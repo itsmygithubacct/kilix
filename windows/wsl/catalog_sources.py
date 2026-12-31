@@ -111,15 +111,19 @@ def materialize(prefixes, destination, cache):
     for prefix, acquire in (('apps/kilix-playalong', _playalong_carrier), ('needle', _needle_carrier)):
         if prefix in pins and acquire(destination / prefix, pins[prefix]):
             carrier_roots.add(prefix)
+    # Detect a missing carrier anywhere in the selection before downloading archives.
+    public = []
     for prefix, pin in pins.items():
         if any(prefix == root or prefix.startswith(root + '/') for root in carrier_roots):
             continue  # Content verified and materialized this complete closure.
         repo = repository(prefix)
-        archive = cache / (repo + '-' + pin + '.tar.gz')
-        if repo + '/' + pin not in hashes:
+        key = repo + '/' + pin
+        if key not in hashes:
             raise ValueError('Exact source requires a configured verified source carrier: ' + prefix)
-        download(f'https://codeload.github.com/itsmygithubacct/{repo}/tar.gz/{pin}',
-                 archive, hashes[repo + '/' + pin])
+        public.append((prefix, repo, pin, hashes[key]))
+    for prefix, repo, pin, expected in public:
+        archive = cache / (repo + '-' + pin + '.tar.gz')
+        download(f'https://codeload.github.com/itsmygithubacct/{repo}/tar.gz/{pin}', archive, expected)
         target = destination / prefix
         target.mkdir(parents=True, exist_ok=True)
         with PublicArchive.open(archive, 'r:gz') as source:
