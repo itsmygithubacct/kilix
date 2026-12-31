@@ -29,6 +29,11 @@ the background. Each program has a server of its own, so sessions that are alrea
 running stay in the other one. Set the old value again to reach them. A shell alias for
 `tmux` has no effect on Kilix. The Tmux Manager lists only tmux servers.
 
+With kmux, bash, zsh and fish in these sessions mark where each command starts and ends (OSC 133).
+`kilix tmux ... type PANE TEXT --wait SECONDS` then reports the exit status and the exact
+output without adding anything to the command line. With tmux it types a marker after the
+command, as before, which fish does not understand.
+
 This runs a **private tmux server** (its own socket under the kilix runtime dir —
 your `~/.tmux.conf` is never touched) that keeps the session alive across
 disconnects and lets several devices attach at once. Text, colors, and inline

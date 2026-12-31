@@ -2,9 +2,11 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -17,7 +19,9 @@ import tmux_program  # noqa: E402
 import tmux_servers  # noqa: E402
 from kilix_sdk import settings  # noqa: E402
 from kilix_tmux import control  # noqa: E402
+from _env_support import sandbox_env  # noqa: E402
 
+TMUX, BEFORE = shutil.which('tmux'), sandbox_env()  # a test of a real server needs them
 FAKE = '''#!/bin/sh
 printf '%s|' "$(basename "$0")" "$@" >> "$FAKE_LOG"
 echo "env=${KILIX_TMUX_PROGRAM-unset}" >> "$FAKE_LOG"
@@ -125,6 +129,72 @@ class TmuxProgramTests(unittest.TestCase):
             tmux_native.ensure_session('/s', '/c', 'kilix-x')
         self.assertEqual([call.args[0][0] for call in run.call_args_list], ['kmux', 'kmux'])
         self.assertNotIn('KILIX_TMUX_PROGRAM', run.call_args_list[1].kwargs['env'])
+
+    def server(self, name, *command, **variables):
+        """A session of the real program with Kilix's settings, and what runs commands of it."""
+        socket = str(self.root / f'{name}.sock')
+        env = dict(BEFORE, HOME=str(self.root), TERM='xterm-256color', KILIX_TMUX_PROGRAM=TMUX, **variables)
+        for key in ('TMUX', 'PS0', 'PROMPT_COMMAND'):
+            env.pop(key, None)
+
+        def tmux(*args):
+            return subprocess.run([TMUX, '-S', socket, '-f', str(ROOT / 'config/tmux.conf'), *args], env=env,
+                                  capture_output=True, text=True, timeout=10, check=True).stdout
+
+        def type_and_wait(text):
+            with patch.dict(os.environ, env):
+                result = control.dispatch({'operation': 'type', 'socket': socket, 'target': 'marks', 'text': text, 'wait': 10})
+            self.assertTrue(result['ok'], result)
+            return tuple(result['data'].get(key) for key in ('completion', 'exit_code', 'output'))
+        tmux('new-session', '-d', '-s', 'marks', '-x', '200', '-y', '24', *command)
+        self.addCleanup(subprocess.run, [TMUX, '-S', socket, 'kill-server'], env=env, capture_output=True)
+        return tmux, type_and_wait, bool(tmux('display-message', '-p', '#{kmux_version}').strip())
+
+    def await_screen(self, tmux, text):
+        deadline = time.monotonic() + 10
+        while text not in tmux('capture-pane', '-p'):
+            self.assertLess(time.monotonic(), deadline, tmux('capture-pane', '-p'))
+            time.sleep(.02)
+
+    def commands(self, tmux, type_and_wait, kmux):
+        """Commands that are easy to get wrong: a status, no newline at the end, no output at all."""
+        self.assertEqual(type_and_wait("""sh -c 'printf "a\\nb"; exit 5'"""), ('done', 5, 'a\nb\n'))
+        self.assertEqual(type_and_wait('true'), ('done', 0, ''))
+        self.assertEqual(type_and_wait('seq 1 3'), ('done', 0, '1\n2\n3\n'))
+        self.assertEqual(type_and_wait('false'), ('done', 1, ''))
+        self.assertEqual('__KT_' in tmux('capture-pane', '-p', '-S', '-'), not kmux)
+
+    @unittest.skipUnless(TMUX, 'tmux unavailable')
+    def test_bash_marks_its_commands_only_with_kmux(self):
+        tmux, type_and_wait, kmux = self.server('bash', 'bash --noprofile --norc', PS1='$ ')
+        shown = tmux('show-environment', '-g')
+        self.assertEqual(('PS0=' in shown, 'PROMPT_COMMAND=' in shown), (kmux, kmux))
+        self.assertNotIn('ZDOTDIR=', shown.replace(f"ZDOTDIR={BEFORE.get('ZDOTDIR')}", ''))
+        self.await_screen(tmux, '$')
+        self.commands(tmux, type_and_wait, kmux)
+
+    @unittest.skipUnless(TMUX and shutil.which('zsh'), 'tmux or zsh unavailable')
+    def test_zsh_marks_its_commands_and_reads_its_own_files(self):
+        for own in ('', 'own'):
+            with self.subTest(own_ZDOTDIR=bool(own)):
+                folder = self.root / own
+                folder.mkdir(exist_ok=True)
+                (folder / '.zshenv').write_text('FROM_ENV=1\n')
+                (folder / '.zshrc').write_text("PS1='z> '; FROM_RC=1\nprecmd() { LAST=$? }\n")
+                variables = {'ZDOTDIR': str(folder)} if own else {}
+                tmux, type_and_wait, kmux = self.server(f'zsh{own}', SHELL=shutil.which('zsh'), **variables)
+                self.await_screen(tmux, 'z>')
+                self.commands(tmux, type_and_wait, kmux)
+                self.assertEqual(type_and_wait('echo "$LAST $FROM_ENV $FROM_RC ${KILIX_ZDOTDIR-none} ${ZDOTDIR-none}"')[2],
+                                 f"{int(kmux)} 1 1 none {folder if own else BEFORE.get('ZDOTDIR', 'none')}\n")
+
+    @unittest.skipUnless(TMUX and shutil.which('fish'), 'tmux or fish unavailable')
+    def test_fish_marks_its_commands(self):
+        tmux, type_and_wait, kmux = self.server('fish', SHELL=shutil.which('fish'))
+        if not kmux:
+            self.skipTest('fish does not understand the typed marker')
+        self.await_screen(tmux, '>')
+        self.commands(tmux, type_and_wait, kmux)
 
     def test_control_uses_the_program_recorded_for_the_server(self):
         socket = str(self.root / 'kmux.sock')
