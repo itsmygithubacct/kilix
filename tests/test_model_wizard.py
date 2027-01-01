@@ -758,13 +758,16 @@ class WizardTests(unittest.TestCase):
 
     def test_ask_and_legacy_models_have_distinct_pages_and_defaults(self):
         assets = [asset(name, 'kilix-needle') for name in (
-            'needle2', 'needle2-runtime', 'lfm2-kilix-commands', 'lfm3-kilix-commands', 'needle3-kilix-commands')]
+            'needle2', 'needle2-runtime', 'needle2-train', 'needle2-kilix-panes',
+            'lfm2-kilix-commands', 'lfm3-kilix-commands', 'needle3-kilix-commands')]
         pages = {page['id']: page for page in wizard.pages(assets=assets, measure=False)}
         self.assertEqual(set(pages), {'workflows', 'legacy-workflows'})
         self.assertEqual(pages['workflows']['default'], 'lfm2-kilix-commands')
         self.assertEqual([row['id'] for row in pages['workflows']['models']],
                          ['lfm2-kilix-commands', 'lfm3-kilix-commands', 'needle3-kilix-commands', 'grammar'])
         self.assertEqual(pages['legacy-workflows']['default'], 'needle2')
+        self.assertEqual({row['id'] for row in pages['legacy-workflows']['models']},
+                         {'needle2', 'needle2-runtime', 'needle2-train'})
         self.assertEqual(pages['workflows']['models'][-1]['download_bytes'], 0)
 
     def test_grammar_choice_skips_all_licence_and_acquisition_calls(self):

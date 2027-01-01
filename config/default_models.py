@@ -21,7 +21,7 @@ import content_models as cm
 DEFAULT_MODELS = (
     'yolox_nano', 'yamnet', 'whistle', 'vosk-model-small-en-us-0.15',
     'kilix-female-02', 'needle3-kilix-commands',
-    'needle2', 'needle2-runtime', 'yolox_s',
+    'needle2', 'needle2-runtime', 'needle2-kilix-panes', 'yolox_s',
 )
 # whisper-tiny-ggml is deliberately excluded: the release's Whisper runtime
 # uses faster-whisper. The GGML adapter needs a separately supplied engine.

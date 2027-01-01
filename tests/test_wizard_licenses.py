@@ -52,7 +52,7 @@ class BatchTests(unittest.TestCase):
         return result
 
     def test_standard_licenses_install_without_prompt_and_keep_documents(self):
-        names = ['yolox_s', 'yolox_nano', 'needle2', 'needle2-runtime', 'needle3-kilix-commands']
+        names = ['yolox_s', 'yolox_nano', 'needle2', 'needle2-runtime', 'needle2-kilix-panes', 'needle3-kilix-commands']
         self.assertEqual(self.run_batch(names, []), (set(names), set()))
         self.assertEqual(self.questions, [])
         self.assertEqual(len(list(self.store.root.glob('*.json'))), len(names))

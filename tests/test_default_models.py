@@ -18,8 +18,11 @@ class DefaultModelTests(unittest.TestCase):
     def test_selected_catalog_and_policy_cover_every_default(self):
         api, lic = cm._api(), cm._license()
         catalog, records = cm._verified_catalog(api), lic.load_determined_records()
-        self.assertEqual(len(defaults.DEFAULT_MODELS), 9)
-        self.assertTrue({'needle2', 'needle2-runtime', 'yolox_s'} <= set(defaults.DEFAULT_MODELS))
+        self.assertCountEqual(defaults.DEFAULT_MODELS, [
+            'kilix-female-02', 'needle2', 'needle2-runtime', 'needle2-kilix-panes',
+            'needle3-kilix-commands', 'vosk-model-small-en-us-0.15',
+            'whistle', 'yamnet', 'yolox_nano', 'yolox_s',
+        ])
         self.assertNotIn('whisper-tiny-ggml', defaults.DEFAULT_MODELS)
         for name in defaults.DEFAULT_MODELS:
             spec = catalog.require_asset(name)

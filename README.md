@@ -231,12 +231,17 @@ detaches, and the next Kilix reopens detached sessions under their old titles.
 The broker also logs the pane's output, which `kilix transcript clean` replays
 on a virtual screen with `kilix-transcript-clean`.
 
-**Content catalog.** The `kilix-content` submodule at `5c980156` lists
-39 applications, 17 games, 2 tools and 48 model assets in
+**Content catalog.** The `kilix-content` submodule at `374676e8` lists
+39 applications, 17 games, 2 tools and 49 model assets in
 `src/kilix_content/catalog/plebian.json`. PuzzLLM has its own checkout so
 it can use a different game SDK from Chess Bash and the other existing games.
 Use `kilix games disable puzzllm` or `kilix games enable puzzllm` to change
 its visibility in both desktop menus.
+
+The default model bundle includes the tuned Needle 2 panes model and
+its runtime. For a separate install, run `kilix-needle install --panes`.
+Each asset has its own licence screen. A personal tune still takes priority,
+and `kilix-needle tune --deselect` keeps panes on stock Needle 2.
 
 The built-in desktop applications (File Manager, System Center, Settings Center,
 Software Center, Session Center, Notepad and more) are catalog entries served by

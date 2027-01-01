@@ -90,7 +90,8 @@ _V3, _ORIGIN = asset_v3_available()
 # and PDF Conversion's page OCR models pp-ocrv6-small-det and
 # pp-ocrv6-small-rec (owner, 2026-11-10; content 32722d0).
 # The selected Content revision also includes qwen3.5-4b-q4km.
-PACKAGED_ASSETS = 48
+# The tuned Needle 2 panes release has its own licence and receipt.
+PACKAGED_ASSETS = 49
 
 # Producer notices the pinned upstream archive carries and the installer
 # verifies and reuses from it, so the licence text store does not hold them.

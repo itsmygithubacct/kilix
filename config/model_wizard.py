@@ -61,7 +61,9 @@ IMAGE_MODELS = (PARADEE_ID, PARADEE_FRONTEND_ID)
 # page offers only the optional Docling and chart models.
 PDF_OCR_MODELS = ('pp-ocrv6-small-det', 'pp-ocrv6-small-rec')
 # Everything the image installs: never a page row or a licence-batch download.
-SHIPPED_MODELS = IMAGE_MODELS + PDF_OCR_MODELS
+# The default bundle pairs the panes weights with the Needle 2 runtime.
+# Standalone users can install the pair with kilix-needle install --panes.
+SHIPPED_MODELS = IMAGE_MODELS + PDF_OCR_MODELS + ('needle2-kilix-panes',)
 # Fresh installs select Paradee af_heart. An existing system-voice-default.json
 # keeps whatever it already names, including kilix-female-02.
 DEFAULT_SYSTEM_VOICE = PARADEE_ID
