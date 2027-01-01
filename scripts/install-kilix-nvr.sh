@@ -71,7 +71,7 @@ esac
 
 for command in git "$(kilix_make_tool)" cc python3; do
   command -v "$command" >/dev/null 2>&1 \
-    || die "$command is required (install git, make, a C compiler, and sqlite3 and zlib development headers)"
+    || die "$command is required (install git, make, a C compiler, and the SQLite, OpenSSL, libpng and zlib development headers)"
 done
 
 explicit_ref="${KILIX_NVR_REF:-}"
@@ -125,7 +125,7 @@ build_checkout() {
   fi
   log "building $directory"
   kilix_make --no-print-directory -C "$directory" >&2 \
-    || die "build failed (install a C toolchain and zlib development headers)"
+    || die "build failed (it needs a C toolchain and the SQLite, OpenSSL, libpng and zlib development files; on Debian: sudo apt install build-essential libsqlite3-dev libssl-dev libpng-dev zlib1g-dev)"
   if [ ! -f "$binary" ] || [ -L "$binary" ] || [ ! -x "$binary" ]; then
     die "build did not produce a regular executable: $binary"
   fi

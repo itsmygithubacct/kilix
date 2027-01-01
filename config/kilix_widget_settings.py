@@ -14,9 +14,9 @@ from dataclasses import dataclass
 from kilix_sdk import settings
 
 ROOT = Path(__file__).resolve().parent.parent
-WIDGETS = ('system', 'gpu', 'temperature', 'speech', 'microphone', 'network', 'weather')
+WIDGETS = ('system', 'gpu', 'temperature', 'speech', 'microphone', 'camera', 'network', 'weather')
 TITLES = dict(zip(WIDGETS, ('System CPU and RAM', 'GPU', 'Temperature', 'Read pane aloud',
-                          'Microphone / dictation', 'Network / Wi-Fi', 'Weather')))
+                          'Microphone / dictation', 'Camera', 'Network / Wi-Fi', 'Weather')))
 
 
 def clean(value: object, limit: int = 160) -> str:
@@ -47,7 +47,7 @@ def cycle(label: str, key: str, choices: tuple[str, ...], default: str, values: 
     return Entry(f'{label}: {current}', key, choices[(choices.index(current) + 1) % len(choices)])
 
 
-def menu(kind: str, values: dict) -> tuple[list[str], list[Entry]]:
+def menu(kind: str, values: dict, camera=None) -> tuple[list[str], list[Entry]]:
     if kind == 'system':
         notes = ['CPU is busy logical cores across the whole system (1.0 = one core).',
                  'RAM is total minus available memory, in GiB. This is not GPU use.',
@@ -101,6 +101,12 @@ def menu(kind: str, values: dict) -> tuple[list[str], list[Entry]]:
                    cycle('Dictation time limit (seconds)', settings.VOICE_STT_MAX_SECONDS_KEY,
                          settings.VOICE_STT_MAX_SECONDS_CHOICES, settings.VOICE_STT_MAX_SECONDS_DEFAULT, values),
                    toggle('Show microphone button', 'KILIX_CHROME_DICTATE', values)]
+    elif kind == 'camera':
+        if camera is None:
+            from kilix_camera import CameraMenu
+            camera = CameraMenu()
+        notes, rows = camera.rows()
+        entries = [Entry(label, action=action) for label, action in rows]
     elif kind == 'network':
         notes = ['Device · type · state · connection (NetworkManager)',
                  'The Wi-Fi icon opens connection information; it is not a signal meter.']
@@ -268,6 +274,10 @@ def _run(screen, kind: str) -> int | list[str]:
     curses.mousemask(curses.BUTTON1_CLICKED | curses.BUTTON1_RELEASED)
     screen.keypad(True)
     screen.timeout(250)
+    camera = None
+    if kind == 'camera':
+        from kilix_camera import CameraMenu
+        camera = CameraMenu()
     probe = NetworkInfo() if kind == 'network' else None
     if probe:
         probe.start()
@@ -275,7 +285,8 @@ def _run(screen, kind: str) -> int | list[str]:
     try:
         while True:
             values = settings.load()
-            notes, entries = menu(kind, values)
+            notes, entries = menu(kind, values, camera)
+            index = min(index, len(entries) - 1)
             if probe:
                 probe.poll()
                 notes += probe.lines
@@ -291,7 +302,8 @@ def _run(screen, kind: str) -> int | list[str]:
                     put(screen, row, ('▶ ' if index == item_index else '  ') + entries[item_index].label,
                         index == item_index)
                     targets[row] = item_index
-                put(screen, height - 2, message or 'Changes save immediately. ↑/↓ scrolls all options.')
+                hint = 'System access changes require an administrator.' if camera else 'Changes save immediately. ↑/↓ scrolls all options.'
+                put(screen, height - 2, message or hint)
                 put(screen, height - 1, 'Click or ↑/↓ + Enter · Esc closes')
             screen.refresh()
             char = screen.getch()
@@ -323,6 +335,9 @@ def _run(screen, kind: str) -> int | list[str]:
                 continue
             entry = entries[index]
             try:
+                if camera:
+                    message = camera.activate(entry.action)
+                    continue
                 if entry.action == 'edit':
                     result = edit(screen, entry.key, values.get(entry.key, ''))
                     if result is not None:
@@ -342,6 +357,8 @@ def _run(screen, kind: str) -> int | list[str]:
             except (OSError, ValueError, KeyError) as error:
                 message = clean(error)
     finally:
+        if camera:
+            camera.close()
         if probe:
             probe.close()
         if with_cursor:
@@ -349,7 +366,13 @@ def _run(screen, kind: str) -> int | list[str]:
 
 
 def run(kind: str) -> int:
-    result = curses.wrapper(_run, kind)
+    try:
+        result = curses.wrapper(_run, kind)
+    except ImportError as error:
+        if kind != 'camera':
+            raise
+        print(f'The camera menu needs the matching Kilix engine ({error}).', file=sys.stderr)
+        return 1
     if isinstance(result, list):
         # Restore the terminal before handing it to the established tool. Its
         # own model/licence flow is retained and no shell parses these arguments.

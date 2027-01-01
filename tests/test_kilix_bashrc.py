@@ -134,6 +134,48 @@ class RunAliasTests(unittest.TestCase):
         self.assertEqual(
             self._type("custom-gui", XDG_SESSION_DESKTOP="pleb"), "alias")
 
+    def test_session_launchers_win_and_known_apps_without_one_still_get_a_tab(self):
+        route = self.home / "gui-route"
+        route.mkdir()
+        launcher = route / "chromium"
+        launcher.write_text("#!/bin/sh\nexit 0\n")
+        launcher.chmod(0o755)
+        late = self.bin / "telegram-desktop"
+        late.write_text('#!/bin/sh\necho "direct $*"\n')
+        late.chmod(0o755)
+        env = dict(XDG_SESSION_DESKTOP="pleb", KILIX_GUI_ROUTE_BIN=str(route),
+                   PATH=f"{route}:{self.bin}:/usr/bin:/bin", DISPLAY=":321")
+        self.assertEqual(self._type("chromium", **env), "file")
+        self.assertEqual(self._type("custom-gui", **env), "file")
+        self._shell("telegram-desktop -- 'a b'\n", **env)
+        self.assertEqual(self.record.read_text().splitlines(),
+                         ["run", str(late), "--", "a b"])
+        self.record.unlink()
+        self.assertIn("direct --version", self._shell("telegram-desktop --version\n", **env).stdout)
+        self.assertFalse(self.record.exists())
+        self.assertEqual(self._type("telegram-desktop", KILIX_RUN_ALIASES="0", **env), "file")
+        self.assertEqual(self._type("telegram-desktop", KILIX_RUN_ALIAS_EXCLUDE_APPS="telegram-desktop", **env), "file")
+
+    def test_tools_that_answer_the_shell_stay_direct_in_a_session_with_launchers(self):
+        route = self.home / "gui-route"
+        route.mkdir()
+        env = dict(XDG_SESSION_DESKTOP="pleb", KILIX_GUI_ROUTE_BIN=str(route),
+                   PATH=f"{route}:{self.bin}:/usr/bin:/bin", DISPLAY=":321")
+        tools = ("zenity", "xmessage", "xev", "xfd", "xfontsel", "editres", "feh",
+                 "qemu-system-arm", "qemu-system-i386", "qemu-system-aarch64", "qemu-system-x86_64")
+        for tool in tools:
+            stub = self.bin / tool
+            stub.write_text('#!/bin/sh\necho "answer of $0"\nexit 7\n')
+            stub.chmod(0o755)
+        result = self._shell("".join(f"{tool} --question; echo {tool}=$?\n" for tool in tools), **env)
+        for tool in tools:
+            self.assertIn(f"answer of {self.bin / tool}", result.stdout)
+            self.assertIn(f"{tool}=7", result.stdout)
+        self.assertFalse(self.record.exists())
+        # A name you add yourself still gets its tab.
+        self.assertEqual(self._type("xev", KILIX_RUN_ALIAS_APPS="xev", **env), "alias")
+        self.assertEqual(self._type("zenity", KILIX_RUN_ALIAS_APPS="xev", **env), "file")
+
     def test_terminal_and_hidden_desktop_entries_are_not_discovered(self):
         (self.applications / "terminal.desktop").write_text(
             "[Desktop Entry]\nType=Application\nExec=terminal-tool\n"

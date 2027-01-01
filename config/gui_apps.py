@@ -73,7 +73,7 @@ def read_entry(path: Path) -> dict[str, str]:
     return answer
 
 
-def command_from_exec(value: str) -> str | None:
+def executable_from_exec(value: str) -> str | None:
     try:
         words = shlex.split(value, posix=True)
     except ValueError:
@@ -110,12 +110,19 @@ def command_from_exec(value: str) -> str | None:
             break
         else:
             return None
+    return executable
 
-    command = os.path.basename(executable)
+
+def command_name(executable: str | None) -> str | None:
+    command = os.path.basename(executable or "")
     if (not SAFE_COMMAND.fullmatch(command) or command in WRAPPERS
             or command in INFRASTRUCTURE):
         return None
     return command
+
+
+def command_from_exec(value: str) -> str | None:
+    return command_name(executable_from_exec(value))
 
 
 def _desktop_list(value: str) -> set[str]:
@@ -153,9 +160,56 @@ def entry_is_visible(entry: dict[str, str]) -> bool:
     return True
 
 
+def path_links() -> dict[str, set[str]]:
+    """Commands that are links to a program outside PATH, by that program.
+
+    Only the first command of a name counts, since that is the one a shell
+    runs. Links to a program inside PATH are other names of an ordinary
+    command, such as vim, and stay out.
+    """
+    directories = os.get_exec_path()
+    inside = {os.path.realpath(directory) for directory in directories}
+    seen: set[str] = set()
+    links: dict[str, set[str]] = {}
+    for directory in directories:
+        try:
+            entries = list(os.scandir(directory))
+        except OSError:
+            continue
+        for item in entries:
+            # isfile, unlike item.is_file, answers False for a link loop or a
+            # link into a private folder.
+            if (item.name in seen or not os.path.isfile(item.path)
+                    or not os.access(item.path, os.X_OK)):
+                continue
+            seen.add(item.name)
+            if not item.is_symlink():
+                continue
+            target = os.path.realpath(item.path)
+            if os.path.dirname(target) not in inside:
+                links.setdefault(target, set()).add(item.name)
+    return links
+
+
+def path_names(executable: str, links: dict[str, set[str]]) -> set[str]:
+    """The path_links commands of a menu entry's program.
+
+    Telegram's entry runs /opt/Telegram/Telegram, but people type the
+    telegram-desktop link that points to it. An entry that names a link itself
+    may choose one of several programs in the same file, so it adds no names.
+    """
+    if (not os.path.isabs(executable) or os.path.islink(executable)
+            or shutil.which(os.path.basename(executable))):
+        return set()
+    names = links.get(os.path.realpath(executable), set())
+    return {name for name in names if SAFE_COMMAND.fullmatch(name)
+            and name not in WRAPPERS | INFRASTRUCTURE}
+
+
 def installed_gui_commands() -> list[str]:
     commands: set[str] = set()
     seen_ids: set[str] = set()
+    links: dict[str, set[str]] | None = None
     for directory in application_directories():
         if not directory.is_dir():
             continue
@@ -176,9 +230,13 @@ def installed_gui_commands() -> list[str]:
             entry = read_entry(path)
             if not entry_is_visible(entry):
                 continue
-            command = command_from_exec(entry.get("Exec", ""))
+            executable = executable_from_exec(entry.get("Exec", ""))
+            command = command_name(executable)
             if command:
                 commands.add(command)
+                if links is None and os.path.isabs(executable):
+                    links = path_links()
+                commands |= path_names(executable, links or {})
     return sorted(commands)
 
 

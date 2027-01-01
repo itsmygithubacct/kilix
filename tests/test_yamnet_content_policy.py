@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -101,6 +102,59 @@ w.chmod(0o755)
         result = self.run_installer("--install", "--yes")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.runtime / "source-model").read_text(), str(self.model))
+
+    def _installer_with_default_refs(self, *refs):
+        """The installer with other default commits, and no override from the caller."""
+        text = INSTALLER.read_text()
+        line = [row for row in text.splitlines() if row.startswith("sound_refs=(")]
+        self.assertEqual(len(line), 1)
+        self.assertRegex(line[0], r"^sound_refs=\([0-9a-f]{40} [0-9a-f]{40}\)$")
+        staged = self.root / "install-yamnet.sh"
+        staged.write_text(text.replace(line[0], "sound_refs=(%s)" % " ".join(refs)))
+        staged.chmod(0o755)
+        shutil.copy2(INSTALLER.with_name("portable.sh"), self.root / "portable.sh")
+        del self.env["KILIX_SOUND_REF"]
+        return staged
+
+    def _second_provider(self, directory):
+        subprocess.run(["git", "clone", "-q", str(self.provider), str(directory)], check=True)
+        assembler = directory / "tools/kilix-sound-runtime"
+        assembler.write_text(assembler.read_text() + "(root/'which').write_text('second')\n")
+        subprocess.run(["git", "-C", str(directory), "-c", "user.name=itsmygithubacct",
+                        "-c", "user.email=itsmygithubacct@users.noreply.github.com",
+                        "-c", "commit.gpgsign=false", "commit", "-qam", "second"], check=True)
+        return subprocess.check_output(["git", "-C", str(directory), "rev-parse", "HEAD"],
+                                       text=True).strip()
+
+    def _staged_install(self, staged):
+        return subprocess.run([str(staged), "--install", "--yes"], env=self.env,
+                              capture_output=True, timeout=20)
+
+    def test_either_selected_application_provides_its_own_sound_source(self):
+        self.gate.touch()
+        recorder = self.data / "kilix-nvr/third_party/kilix-sound-detect"
+        recorder.parent.mkdir(parents=True)
+        newer = self._second_provider(recorder)
+        # Both are present: the recorder's source is asked for first.
+        result = self._staged_install(self._installer_with_default_refs(newer, self.provider_ref))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.runtime / "which").read_text(), "second")
+
+    def test_the_older_source_still_serves_without_the_recorder(self):
+        self.gate.touch()
+        analyzer = self.data / "kilix-object-detect/third_party/kilix-sound-detect"
+        analyzer.parent.mkdir(parents=True)
+        self.provider.rename(analyzer)
+        result = self._staged_install(self._installer_with_default_refs("a" * 40, self.provider_ref))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.runtime / "which").exists())
+
+    def test_a_source_at_neither_commit_is_refused(self):
+        self.gate.touch()
+        result = self._staged_install(self._installer_with_default_refs("a" * 40, "b" * 40))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"no clean sound provider at " + b"a" * 40 + b" " + b"b" * 40, result.stderr)
+        self.assertFalse(self.runtime.exists())
 
     def test_dirty_provider_does_not_replace_an_existing_runtime(self):
         self.gate.touch()

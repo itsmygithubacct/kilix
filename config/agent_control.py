@@ -191,6 +191,23 @@ ROUTE = ("KITTY_LISTEN_ON", "KITTY_WINDOW_ID", "KILIX_RC_PASSWORD_FILE", "KITTY_
 REFRESHED = "_route_refreshed"     # set by connection_values(); never an environment name
 
 
+def listing_values():
+    """A shared Codex server's terminal, for a list of its panes only; or None."""
+    from kilix_sdk.caller_context import (CallerContextError, SharedServerError,
+                                         require_pane_local)
+    from kilix_sdk.frontend_context import listing_environment
+    try:
+        require_pane_local()
+    except SharedServerError:
+        try:
+            return {**listing_environment(), REFRESHED: "1"}
+        except CallerContextError as exc:
+            raise ControlError(str(exc)) from None
+    except CallerContextError:
+        pass            # connection_values decides, and says why
+    return None
+
+
 def connection_values():
     """Recover this pane's connection metadata, rebound to a replacement terminal."""
     values = recovered_values()
@@ -295,8 +312,8 @@ def kitten_path(values, from_socket=True):
 
 
 class Client:
-    def __init__(self, caller_pane=None):
-        values = connection_values()
+    def __init__(self, caller_pane=None, listing=False):
+        values = (listing_values() if listing and not caller_pane else None) or connection_values()
         refreshed = bool(values.pop(REFRESHED, ""))
         socket = values.get("KITTY_LISTEN_ON", "")
         credential = values.get("KILIX_RC_PASSWORD_FILE", "")
@@ -566,6 +583,17 @@ def validate_reasoning_effort(agent, effort):
     return effort
 
 
+def _omp_profile(args):
+    """The sizer's OMP selection for this hardware, or None when none is assigned."""
+    if getattr(args, "agent", None) != "qwen-omp":
+        return None
+    import omp_hardware
+    try:
+        return omp_hardware.selection_for_launch(write=not getattr(args, "dry_run", False))
+    except omp_hardware.OmpProfileError as exc:
+        raise ControlError(str(exc)) from exc
+
+
 def agent_argv(args, executable, cwd, deadline=float("inf"), *, interactive=True):
     """The client's argv: its own flags, then resume, then a prompt, each one
     literal item. Nothing here comes from a shell string."""
@@ -584,7 +612,13 @@ def agent_argv(args, executable, cwd, deadline=float("inf"), *, interactive=True
         resume = args.resume
         if agent == "codex":
             argv.append("resume")      # `codex resume [OPTIONS] [SESSION_ID] [PROMPT]`
+    # When plebian-model-sizer selects an OMP configuration, the profile under
+    # ~/.omp/agent carries the model and the four tools, so neither the
+    # default model flag nor a --tools list is passed.
+    omp_profile = _omp_profile(args)
     model = args.model or DEFAULT_MODELS.get(agent)
+    if omp_profile is not None and model == DEFAULT_MODELS["qwen-omp"]:
+        model = None
     if model:
         model = plain_text(model, "model", 200)
         if model.startswith("-"):
@@ -598,7 +632,10 @@ def agent_argv(args, executable, cwd, deadline=float("inf"), *, interactive=True
     if args.coding_yolo:
         from kilix_sdk import settings
         yolo = settings.coding_yolo()
-    argv.extend(YOLO_FLAGS.get(agent, []) if yolo else ASK_FLAGS.get(agent, []))
+    flags = list(YOLO_FLAGS.get(agent, []) if yolo else ASK_FLAGS.get(agent, []))
+    if omp_profile is not None:
+        flags = [flag for flag in flags if not flag.startswith("--tools")]
+    argv.extend(flags)
     if getattr(args, "trust_folder", False) and agent == "grok":
         grok_trust_is_exact(cwd, deadline=deadline)
         argv.append("--trust")         # grok records its own folder trust
@@ -801,7 +838,7 @@ def main(argv=None):
             print(json.dumps(result, ensure_ascii=True))
             return 0 if result.get("status") in ("answered", "cleared", "closed") else 1
         if client is None:
-            client = Client(args.caller_pane)
+            client = Client(args.caller_pane, listing=args.action == "list")
         if args.action == "list":
             result = {"schema": SCHEMA, "caller_pane": client.caller,
                       "panes": [describe(pane) for pane in client.snapshot()]}

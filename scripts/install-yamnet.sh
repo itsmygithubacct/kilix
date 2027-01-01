@@ -28,7 +28,10 @@ KILIX_YAMNET_DIR="${KILIX_YAMNET_DIR:-$GPU_TERMINAL_DATA_HOME/runtimes/yamnet}"
 KILIX_YAMNET_ASSUME_YES="${KILIX_YAMNET_ASSUME_YES:-0}"
 KILIX_PYTHON="${KILIX_PYTHON:-python3}"
 KILIX_UV="${KILIX_UV:-uv}"
-KILIX_SOUND_REF="${KILIX_SOUND_REF:-203d7b46b8a1992faf7179e86ba953bcdfeea450}"
+# The sound sources inside the selected Camera Recorder and Image Analyzer, in
+# that order. A KILIX_SOUND_REF from the caller names one commit instead.
+sound_refs=(6e308f12855f2cf1c6de26a2056e89e45f2656a8 203d7b46b8a1992faf7179e86ba953bcdfeea450)
+[ -z "${KILIX_SOUND_REF:-}" ] || sound_refs=("$KILIX_SOUND_REF")
 export KILIX_HOME
 
 die() { printf 'kilix yamnet: %s\n' "$*" >&2; exit 1; }
@@ -53,7 +56,7 @@ Environment:
   KILIX_YAMNET_DIR   where the self-contained runtime lives
   KILIX_YAMNET_MODEL existing matching model copy (catalog agreement still required)
   KILIX_YAMNET_WHEELHOUSE local wheel directory (optional)
-  KILIX_SOUND_REF    exact provider commit (defaults to the selected pin)
+  KILIX_SOUND_REF    exact provider commit (defaults to the two selected sources)
   KILIX_SOUND_PYTHON compatible Python on PATH after relocation
   KILIX_UV           package installer; python -m pip when it is not found
 EOF
@@ -101,10 +104,12 @@ wrapper="$yamnet_dir/bin/kilix-listen-classify"
 # tree is last so an installed copy is preferred over whatever happens to be
 # checked out beside this script.
 sound_tool() {
-  local candidate root
+  local candidate root="" wanted
   local sources="$GPU_TERMINAL_DATA_HOME/sources"
   local source_home="${GPU_TERMINAL_SOURCE_HOME:-$sources}"
-  [[ "$KILIX_SOUND_REF" =~ ^[0-9a-f]{40}$ ]] || die "KILIX_SOUND_REF must be a full commit SHA"
+  for wanted in "${sound_refs[@]}"; do
+    [[ "$wanted" =~ ^[0-9a-f]{40}$ ]] || die "KILIX_SOUND_REF must be a full commit SHA"
+  done
 
   sound_candidate() {
     local directory="$1" tool="$2" top head status
@@ -115,27 +120,29 @@ sound_tool() {
     top="$(git -C "$directory" rev-parse --show-toplevel 2>/dev/null)" || return 1
     [ "$(realpath -- "$top")" = "$(realpath -- "$directory")" ] || return 1
     head="$(git -C "$directory" rev-parse HEAD 2>/dev/null)" || return 1
-    [ "$head" = "$KILIX_SOUND_REF" ] || return 1
+    [ "$head" = "$wanted" ] || return 1
     status="$(git -C "$directory" status --porcelain --untracked-files=normal)" || return 1
     [ -z "$status" ] || return 1
     printf '%s\n' "$(realpath -- "$directory/tools/$tool")"
   }
 
-  for candidate in \
-      "$source_home/kilix-modules/kilix-sound-detect" \
-      "$source_home/kilix-apps/kilix-nvr/third_party/kilix-sound-detect" \
-      "$source_home/kilix-modules/kilix-object-detect/third_party/kilix-sound-detect" \
-      "$sources/kilix-modules/kilix-sound-detect" \
-      "$sources/kilix-apps/kilix-nvr/third_party/kilix-sound-detect" \
-      "$sources/kilix-modules/kilix-object-detect/third_party/kilix-sound-detect" \
-      "$KILIX_HOME/../kilix-modules/kilix-sound-detect"; do
-    if sound_candidate "$candidate" "$1"; then return 0; fi
-  done
-  root="$(catalog_root)" || return 1
-  for candidate in \
-      "$root/kilix-nvr/third_party/kilix-sound-detect" \
-      "$root/kilix-object-detect/third_party/kilix-sound-detect"; do
-    if sound_candidate "$candidate" "$1"; then return 0; fi
+  for wanted in "${sound_refs[@]}"; do
+    for candidate in \
+        "$source_home/kilix-modules/kilix-sound-detect" \
+        "$source_home/kilix-apps/kilix-nvr/third_party/kilix-sound-detect" \
+        "$source_home/kilix-modules/kilix-object-detect/third_party/kilix-sound-detect" \
+        "$sources/kilix-modules/kilix-sound-detect" \
+        "$sources/kilix-apps/kilix-nvr/third_party/kilix-sound-detect" \
+        "$sources/kilix-modules/kilix-object-detect/third_party/kilix-sound-detect" \
+        "$KILIX_HOME/../kilix-modules/kilix-sound-detect"; do
+      if sound_candidate "$candidate" "$1"; then return 0; fi
+    done
+    [ -n "$root" ] || root="$(catalog_root)" || return 1
+    for candidate in \
+        "$root/kilix-nvr/third_party/kilix-sound-detect" \
+        "$root/kilix-object-detect/third_party/kilix-sound-detect"; do
+      if sound_candidate "$candidate" "$1"; then return 0; fi
+    done
   done
   return 1
 }
@@ -208,7 +215,7 @@ install_runtime() {
     || die "no $KILIX_PYTHON on PATH"
   interpreter="$(realpath -- "$interpreter")"
   assembler="$(sound_tool kilix-sound-runtime)" \
-    || die "no clean sound provider at $KILIX_SOUND_REF; install the catalog Camera Recorder or Image Analyzer and retry"
+    || die "no clean sound provider at ${sound_refs[*]}; install the catalog Camera Recorder or Image Analyzer and retry"
   # The default bundle already installs the model through Content. Never fetch
   # a second copy or infer agreement from a bare file or --yes.
   ensure_content

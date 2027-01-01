@@ -100,6 +100,14 @@ class ToolVerbTests(unittest.TestCase):
                 self.assertEqual(json.loads(out)["argv"], [*prefix, "--plan", "--", payload])
                 self.assertFalse((self.root / "should-not-exist").exists())
 
+    def test_grammar_agents_forwards_only_to_the_agent_grammar(self):
+        self.needle(self.bin / "kilix-needle", "path")
+        request = "start a Codex subagent named qa here to review the patch"
+        code, out, err, _ = self.invoke("grammar", "agents", "--dry-run", "--json", request)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["argv"],
+                         ["agents", "--baseline", "--dry-run", "--json", request])
+
     def test_desktop_installation_is_used_when_not_on_path(self):
         self.needle(self.installed, "desktop")
         for verb in ("grammar", "needle"):

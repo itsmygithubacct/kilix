@@ -89,6 +89,90 @@ class GuiRoute(unittest.TestCase):
         for command in ('lxpolkit', 'python3'):
             self.assertFalse((self.route/command).exists())
 
+    def test_a_link_to_an_app_outside_path_gets_a_launcher(self):
+        app = self.root / 'opt/Telegram/Telegram'
+        app.parent.mkdir(parents=True)
+        app.write_text('#!/bin/sh\nexit 0\n')
+        app.chmod(0o700)
+        (self.bin / 'telegram-desktop').symlink_to(app)
+        (self.bin / 'unrelated').symlink_to(self.bin / 'mpv')
+        (self.bin / 'sh').symlink_to(app)
+        entries = self.root / 'applications'
+        entries.mkdir()
+        entry = entries / 'telegram-desktop.desktop'
+        entry.write_text('[Desktop Entry]\nType=Application\nExec=%s -- %%u\nTerminal=false\n' % app)
+        environment = {**self.env, 'PATH': str(self.bin) + ':/usr/bin:/bin'}
+        with patch.dict(os.environ, environment, clear=True):
+            route = Path(gui_route.prepare(str(self.root), str(self.bin/'kilix')))
+            self.assertTrue((route/'telegram-desktop').exists())
+            self.assertFalse((route/'unrelated').exists())
+            self.assertFalse((route/'sh').exists())
+            entry.write_text(entry.read_text() + 'NoDisplay=true\n')
+            route = Path(gui_route.prepare(str(self.root), str(self.bin/'kilix')))
+            self.assertFalse((route/'telegram-desktop').exists())
+
+    def test_only_the_link_a_shell_would_run_gets_a_launcher(self):
+        app = self.root / 'opt/Telegram/Telegram'
+        app.parent.mkdir(parents=True)
+        app.write_text('#!/bin/sh\nexit 0\n')
+        app.chmod(0o700)
+        late, editor = self.root / 'later on PATH', self.root / 'opt/gvim'
+        late.mkdir()
+        # The first "listing" on PATH is an ordinary program, not this app.
+        (self.bin / 'listing').write_text('#!/bin/sh\nexit 0\n')
+        (self.bin / 'listing').chmod(0o700)
+        (late / 'listing').symlink_to(app)
+        (late / 'telegram-desktop').symlink_to(app)
+        # An editor's menu entry names a link to a program on PATH; its other names stay as they are.
+        (self.bin / 'editor.real').write_text('#!/bin/sh\nexit 0\n')
+        (self.bin / 'editor.real').chmod(0o700)
+        (self.bin / 'editor').symlink_to(self.bin / 'editor.real')
+        editor.symlink_to(self.bin / 'editor.real')
+        # The same outside PATH: the entry's link picks one program of a file with several.
+        several, picked = self.root / 'opt/several', self.root / 'opt/window'
+        several.write_text('#!/bin/sh\nexit 0\n')
+        several.chmod(0o700)
+        picked.symlink_to(several)
+        (self.bin / 'terminal-one').symlink_to(several)
+        entries = self.root / 'applications'
+        entries.mkdir()
+        for name, program in (('telegram', app), ('gvim', editor), ('window', picked)):
+            (entries / f'{name}.desktop').write_text(
+                f'[Desktop Entry]\nType=Application\nExec={program}\nTerminal=false\n')
+        environment = {**self.env, 'PATH': f'{self.bin}:{late}:/usr/bin:/bin'}
+        with patch.dict(os.environ, environment, clear=True):
+            route = Path(gui_route.prepare(str(self.root), str(self.bin/'kilix')))
+        self.assertTrue((route/'telegram-desktop').exists())
+        for name in ('listing', 'editor', 'editor.real', 'terminal-one'):
+            self.assertFalse((route/name).exists(), name)
+
+    def test_a_broken_link_on_path_does_not_stop_the_launchers(self):
+        app = self.root / 'opt/Telegram/Telegram'
+        app.parent.mkdir(parents=True)
+        app.write_text('#!/bin/sh\nexit 0\n')
+        app.chmod(0o700)
+        private = self.root / 'private'
+        private.mkdir()
+        (private / 'tool').write_text('#!/bin/sh\nexit 0\n')
+        (private / 'tool').chmod(0o700)
+        for name, target in (('loop', self.bin / 'loop'), ('gone', self.root / 'missing'),
+                             ('hidden', private / 'tool'), ('folder', self.root),
+                             ('telegram-desktop', app)):
+            (self.bin / name).symlink_to(target)
+        entries = self.root / 'applications'
+        entries.mkdir()
+        (entries / 'telegram.desktop').write_text(
+            f'[Desktop Entry]\nType=Application\nExec={app}\nTerminal=false\n')
+        private.chmod(0)
+        self.addCleanup(private.chmod, 0o700)
+        environment = {**self.env, 'PATH': f'{self.bin}:/usr/bin:/bin'}
+        with patch.dict(os.environ, environment, clear=True):
+            route = Path(gui_route.prepare(str(self.root), str(self.bin/'kilix')))
+        self.assertTrue((route/'telegram-desktop').exists())
+        self.assertTrue((route/'firefox').exists())
+        for name in ('loop', 'gone', 'hidden', 'folder'):
+            self.assertFalse((route/name).exists(), name)
+
     def test_exclusion_and_private_modes(self):
         with patch.dict(os.environ, {**self.env, 'PATH': str(self.bin),
                                      'KILIX_RUN_ALIAS_EXCLUDE_APPS': 'evince'}, clear=True), \

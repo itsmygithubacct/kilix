@@ -118,6 +118,8 @@ SETTING_PAGES = [
           shared_settings.TEMPERATURE_UNIT_DEFAULT,
           list(shared_settings.TEMPERATURE_UNIT_CHOICES)),
         S("KILIX_CHROME_VOLUME", "Volume"),
+        S("KILIX_CHROME_CAMERA", "Camera (when connected)"),
+        S("KILIX_CAMERA_PREVIEW", "Allow camera preview in Kilix"),
         S("KILIX_CHROME_NETWORK", "Network / Wi-Fi"),
         S("KILIX_CHROME_CALENDAR", "Calendar"),
         S("KILIX_CHROME_CLOCK", "Date and time"),
@@ -885,6 +887,7 @@ class SettingsWin(wm.Window):
 
     def _reload_live(self):
         kitten = self.desk.shell._kitten()
+        self.desk.shell.refresh_route()
         if kitten and os.environ.get("KITTY_LISTEN_ON"):
             try:
                 r = subprocess.run([kitten, "@", "action", "load_config_file"],

@@ -62,8 +62,11 @@ their named versions; they are not a current component inventory.
 For the human and agent workflows that connect terminal work, automation,
 verification and recovery, see [Kilix Workflows](workflows/README.md).
 
-`kilix ask` is the person-facing request command. It shows the route and the
-plan and acts only on a typed yes. The interpreter is the saved Ask selection,
+`kilix ask` is the person-facing request command. It runs one exact,
+low-impact request at once, such as opening a tab or starting a coding agent.
+Before closing, installing, changing settings, running several actions or using
+a model's reading, it shows the plan and acts only on a typed yes.
+`KILIX_ASK_CONFIRM=always` asks every time. The interpreter is the saved Ask selection,
 or LFM2 when none is saved. `--model grammar` uses the exact grammar and skips
 model loading. `--model lfm3` and `--model needle3` select those interpreters
 for one request; install Needle 3 with

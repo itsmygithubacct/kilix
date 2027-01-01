@@ -255,7 +255,7 @@ class XAppSession:
                 self.xd = xdisplay.Display(self.display)
         return self.xd
 
-    def start_window_manager(self, *, timeout: float = 5.0) -> bool:
+    def start_window_manager(self, *, timeout: float = 30.0) -> bool:
         """Run bare Openbox on this owned display, never openbox-session.
 
         A normal app fills the pane; dialogs, menus and focus remain the WM's
@@ -282,6 +282,8 @@ class XAppSession:
         # event handlers. Mapping an app at that point can lose its MapRequest
         # and leave it invisible forever. --startup runs after WM setup, so
         # wait for that callback as well as the X11 ownership property.
+        # The limit only ends a hung start: a busy or slow computer has needed
+        # nine seconds, and an Openbox that exits is reported at once.
         with tempfile.TemporaryDirectory(prefix="kilix-openbox-ready-") as ready_dir:
             ready = Path(ready_dir) / "ready"
             startup = shlex.join([

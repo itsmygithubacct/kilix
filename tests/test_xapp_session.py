@@ -510,6 +510,30 @@ class XAppSessionTests(unittest.TestCase):
                 session.start_window_manager(timeout=0)
         self.assertIsNone(session.app)
 
+    def test_slow_openbox_start_is_not_a_failure(self):
+        # Openbox needed nine seconds on a loaded machine; the old limit was five.
+        session = xapp.XAppSession("slow", 640, 480, supervisor=FakeSupervisor())
+        session.start_xvfb()
+        xd = mock.Mock()
+        xd.screen.return_value.root.get_full_property.return_value = mock.Mock(value=[99])
+        clock = [0.0]
+        ready_after = 12.0
+
+        def sleep(seconds):
+            clock[0] += seconds
+            if clock[0] >= ready_after:
+                for path in Path(tempfile.gettempdir()).glob("kilix-openbox-ready-*"):
+                    (path / "ready").touch()
+
+        with tempfile.TemporaryDirectory() as private, \
+                mock.patch.object(tempfile, "tempdir", private), \
+                mock.patch.dict(os.environ, {"KILIX_RUN_WM": "openbox"}), \
+                mock.patch.object(xapp.shutil, "which", return_value="/usr/bin/openbox"), \
+                mock.patch.object(session, "connect", return_value=xd), \
+                mock.patch.object(xapp, "time", mock.Mock(monotonic=lambda: clock[0], sleep=sleep)):
+            self.assertTrue(session.start_window_manager())
+        self.assertGreaterEqual(clock[0], ready_after)
+
     def test_auth_is_scoped_and_private_environment_cannot_be_overridden(self):
         supervisor = FakeSupervisor()
         seen = {}

@@ -5,8 +5,9 @@ shell tools for files and system queries, and Needle's apps job for interpreted
 game/settings requests. For a plain-words request whose Needle job is unclear,
 use Needle's `ask` router (below). Keep the user's chosen model and reasoning effort.
 
-`kilix ask` is the command a person runs. It shows the route and the plan and
-acts only on a typed yes. Carry out a known job with that job's own route: a
+`kilix ask` is the command a person runs. It runs one exact,
+low-impact request at once, and shows the plan and asks before the others.
+`KILIX_ASK_CONFIRM=always` makes it ask every time. Carry out a known job with that job's own route: a
 Kilix verb, `kilix shell`, `kilix grammar`, or the matching Needle tool.
 `kilix-needle ask` is the agent router for an unclear job.
 
@@ -21,6 +22,52 @@ Reuse facts supplied by the user or established in this session. Do not repeat
 discovery, request consent again, or expand a simple authorized action into a
 long workflow. Resolve missing identity before a mutation; keep inspection and
 mutation as separate operations.
+
+## Launch a subagent
+
+Use `tb-agent` to launch Claude, Codex or Grok in a named tmux session.
+Use a trusted working directory and a task the user has authorized. These
+launchers bypass provider approval prompts. Interactive tmux setup can accept
+folder, hook and MCP server trust prompts. Install and authenticate the chosen
+CLI separately. A login prompt needs the user.
+
+```bash
+tb-agent review codex --new -C "$PWD" --prompt - < brief.md
+tb-agent docs claude --new -C "$PWD" --prompt 'Review the guide' -- --model claude-opus-5-5 --effort medium
+tb-agent review codex
+tb attach review
+```
+
+Use `--new` for a fresh subagent. A name collision leaves the existing
+session alone. Omit it to return to a known session. Check the reported
+agent, directory and permission mode before reusing a session. Preserve
+the user's requested model and effort. A prompt receipt proves submission.
+Inspect the result and verify the work before reporting success.
+
+For a plain-language launch, use
+`kilix grammar agents --dry-run 'start a Codex subagent named lint here to review the diff'`.
+To act, an agent replaces `--dry-run` with `--agent`. Without `--agent`, the
+launch waits for a person to answer yes, and `--yes` does not replace that
+answer. The same request works with `kilix-needle agents --baseline` and the
+`kilix_agents_plan` and `kilix_agents_act` tools, which need no flag.
+Subagent requests always create a fresh session.
+
+Use `agent-session` for a fresh run with a private run directory, a batch
+of briefs, or a Kilix pane. It defaults to a headless run in Kilix.
+Use `--tmux -i` for an interactive tmux run with `tb-agent` handling the
+first prompt for Claude, Codex and Grok. Preview the command first if needed.
+
+```bash
+agent-session codex --tmux -C "$PWD" -f brief.md --dry-run
+agent-session codex --tmux -C "$PWD" -f brief.md
+agent-session claude --tmux -i --name docs-review -C "$PWD" -f brief.md
+```
+
+Keep briefs, receipts, screen captures and logs private. Use
+`agent-update --check` for a version check. Only install or update a
+provider when requested. Plebian-OS ships the three command guides under
+`/usr/share/doc/plebian-os-tools/` as `tb-agent.md`, `agent-session.md`
+and `agent-update.md`.
 
 ## Send a message to another agent pane
 
@@ -80,11 +127,15 @@ caller; the tool runner can belong to a different pane from the visible agent UI
 `KITTY_WINDOW_ID` identifies the caller only when inherited through that pane's
 own processes. A shared Codex app-server retains the pane that started the
 server, which may differ from the current UI. Kilix refuses that route even if
-its engine is still live. Run `codex --no-daemon` in the intended pane; managed
-interactive Codex launches add this flag. Use `pane:ID` or `tab:ID`
-where supported; agent-control takes numeric IDs. `kilix pane` also accepts a
-unique title. Identify agents by process and cwd, since titles change. Avoid
-accidental self-input or self-close.
+its engine is still live. Only lists work there: `kilix panes list`,
+`kilix pane list`, `kilix ls` and `kilix agent-control list` show the Kilix that
+every open Codex pane is in, and mark no pane as yours. They are refused when
+Codex is open in two running Kilix, in tmux, or outside Kilix, and `kilix panes
+list` takes no option there but `--json`. To read or use a pane, run
+`codex --no-daemon` in the intended pane; managed interactive Codex launches add
+this flag. Use `pane:ID` or `tab:ID` where supported; agent-control takes
+numeric IDs. `kilix pane` also accepts a unique title. Identify agents by
+process and cwd, since titles change. Avoid accidental self-input or self-close.
 
 ## Panes and tabs
 
@@ -400,13 +451,15 @@ directory, or another process's credentials. A shared-server refusal requires a
 pane-local client, not a `--caller-pane` override.
 
 A supplied broker session requires positive proof from this caller's nearest
-broker `run` ancestor: the executable inode and explicit runtime/session must
-match. A conflicting or unverified owner is refused before helper credentials
-or RPC, including when another live pane owns the supplied session. Replacing
-the executable while its old process survives makes this association unavailable;
-it does not authorize another helper or an outer broker. An update that rebuilds
-the broker does this to every pane that was already open. The refusal then says
-so: use a new tab, or restart Kilix. Process names and argv
+broker `run` ancestor: the executable and explicit runtime/session must
+match. The executable matches when it is the installed file, or was at that path
+and has the same bytes. A conflicting or unverified owner is refused before
+helper credentials or RPC, including when another live pane owns the supplied
+session. Replacing the executable with a different one while its old process
+survives makes this association unavailable; it does not authorize another
+helper or an outer broker. An update with a changed broker does this to every
+pane that was already open. The refusal then says so: use a new tab, or restart
+Kilix. Process names and argv
 can identify a refusal barrier but cannot prove ownership by themselves.
 Recovery never replaces the claim with the ancestor's identity or credentials,
 and the separate shared-server guard remains in force. agent-control's
