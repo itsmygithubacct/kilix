@@ -251,6 +251,21 @@ class StagedCommandsTests(unittest.TestCase):
         status = json.loads(self.checked('action', '--request-json', '-', data=json.dumps(request)).stdout)
         self.assertEqual(status['status'], 'created')
 
+    def test_omp_launch_keeps_its_default_flags_without_a_model_sizer(self):
+        programs = self.home / 'bin'
+        programs.mkdir()
+        (programs / 'omp').write_text('#!/bin/sh\nexit 1\n')
+        (programs / 'omp').chmod(0o755)
+        work = self.home / 'work'
+        work.mkdir()
+        _, target = self.identities()
+        result = json.loads(self.checked(
+            'agent-control', 'split', '2', '--expect-broker', target['broker'], '--agent', 'qwen-omp',
+            '--cwd', str(work), '--title', 'fixture', '--dry-run',
+            env=dict(self.env, PATH=str(programs) + os.pathsep + os.defpath)).stdout)
+        self.assertEqual(result['status'], 'dry_run')
+        self.assertIn('qwen3.8-max', json.dumps(result))
+
     def test_transcript_capture_clean_list_and_traversal_refusal(self):
         saved = json.loads(self.checked('transcript', 'capture', '--pane', '2').stdout)
         self.assertEqual(self.checked('transcript', 'show', saved['session']).stdout, 'owned fixture output\n')

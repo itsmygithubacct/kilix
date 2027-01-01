@@ -73,7 +73,8 @@ def foreground(pane_ids, environment, *, proc=Path('/proc'), deadline=None):
 
 
 class Client(BaseClient):
-    def __init__(self, caller_pane=None):
+    def __init__(self, caller_pane=None, listing=False):
+        # A list needs no other route here: the inherited one names the instance.
         self.command_env = companion.environment()
         try:
             companion.require_control()
@@ -151,3 +152,6 @@ def describe(pane):
 def install():
     control.Client = Client
     control.describe = describe
+    # The model sizer is not part of the companion. Without one, no OMP
+    # configuration is assigned and the launch keeps its default flags.
+    control._omp_profile = lambda args: None
